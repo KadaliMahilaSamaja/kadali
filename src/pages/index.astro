@@ -31,8 +31,14 @@ if (featuredArticleRef) {
     articles.unshift(entry);
   }
 }
-const recentArticles = [...new Map(articles.map((a) => [a.id, a])).values()]
-  .slice(0, 5);
+// Main (Dec 2026): a fresh post must always surface — the newest published
+// article leads the rail even when the CMS order pins would fill all five
+// slots; the featured/pinned picks follow it.
+let recentArticles = articles;
+if (articles.length > 0) {
+  const newest = articles.reduce((a, b) => (+a.data.pubDate > +b.data.pubDate ? a : b));
+  recentArticles = [...new Map([newest, ...articles].map((a) => [a.id, a])).values()].slice(0, 5);
+}
 
 // --- Upcoming events (derived status, soonest first, max 4 — the rail scrolls)
 const events = await getCollection('events');
