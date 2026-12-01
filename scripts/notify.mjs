@@ -39,6 +39,14 @@ const AFTER_SHA = process.env.AFTER_SHA ?? '';
 // Matches the worker's /api/push/prune chunk limit (free-plan subrequests).
 const PRUNE_CHUNK = 40;
 
+/**
+ * web-push's pre-flight key checks (its encryption-helper) throw plain
+ * Errors with no HTTP status: the stored keys can never be encrypted for.
+ * Unlike 404/410, no push service will ever report such a record dead, so
+ * prune it ourselves or it fails every future send.
+ */
+const UNSUBSCRIBABLE = /^The subscription (p256dh|auth key) |^No user auth provided/;
+
 // Only these collections announce; others (announcements, galleries…) can be
 // added here when the club wants them.
 const COLLECTIONS = {
@@ -165,6 +173,11 @@ async function send(payload) {
     } catch (error) {
       if (error?.statusCode === 404 || error?.statusCode === 410) {
         // Gone for good: the browser discarded the subscription.
+        dead.push(subscription.endpoint);
+      } else if (!error?.statusCode && UNSUBSCRIBABLE.test(error?.message ?? '')) {
+        // Structurally unusable keys — the send never reached a push
+        // service, so nothing else will ever retire this record.
+        warn(`pruning a subscription web-push rejected: ${error?.message ?? error}`);
         dead.push(subscription.endpoint);
       } else {
         failed += 1;

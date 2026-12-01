@@ -117,20 +117,34 @@ async function pushKeyOk(request, env) {
  * URL the browser generated and its encryption keys. Anything larger or
  * stranger is refused.
  */
+/** Decode base64url to bytes; null when the string isn't valid base64. */
+function base64UrlBytes(value) {
+  try {
+    const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
 function isValidSubscription(sub) {
-  return (
-    !!sub &&
-    typeof sub.endpoint === 'string' &&
-    sub.endpoint.startsWith('https://') &&
-    sub.endpoint.length <= 500 &&
-    !!sub.keys &&
-    typeof sub.keys.p256dh === 'string' &&
-    sub.keys.p256dh.length > 0 &&
-    sub.keys.p256dh.length <= 200 &&
-    typeof sub.keys.auth === 'string' &&
-    sub.keys.auth.length > 0 &&
-    sub.keys.auth.length <= 100
-  );
+  if (!sub) return false;
+  if (typeof sub.endpoint !== 'string' || !sub.endpoint.startsWith('https://')) return false;
+  if (sub.endpoint.length > 500) return false;
+  if (!sub.keys) return false;
+  if (typeof sub.keys.p256dh !== 'string' || sub.keys.p256dh.length > 200) return false;
+  if (typeof sub.keys.auth !== 'string' || sub.keys.auth.length > 100) return false;
+  // Shape, not just length: a record web-push can't encrypt for would fail
+  // every future send yet never look dead to a push service (its rejections
+  // are pre-flight, no HTTP status), so it would poison the list forever.
+  // Browsers always hand out an uncompressed P-256 point (65 bytes) and a
+  // ≥16-byte auth secret — exactly what encryption-helper.js demands.
+  const p256dh = base64UrlBytes(sub.keys.p256dh);
+  const auth = base64UrlBytes(sub.keys.auth);
+  return !!p256dh && p256dh.length === 65 && !!auth && auth.length >= 16;
 }
 
 /** The stored record: subscription + when it arrived. */

@@ -1,0 +1,57 @@
+# TEMPORARY ops job: inspect PUSH_KV subscriptions and prune records whose
+# encryption keys are unusable for sending (runbook: docs/push-notifications.md).
+# Remove once the malformed record is cleaned up.
+name: Push subscriptions admin (temp)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect and prune unusable subscriptions
+        env:
+          SITE_ORIGIN: https://kadali.org
+          PUSH_ADMIN_KEY: ${{ secrets.PUSH_ADMIN_KEY }}
+        run: |
+          node --input-type=module <<'EOF'
+          const SITE = process.env.SITE_ORIGIN;
+          const KEY = process.env.PUSH_ADMIN_KEY;
+          if (!KEY) { console.error('PUSH_ADMIN_KEY missing'); process.exit(1); }
+
+          const list = async () => {
+            const res = await fetch(`${SITE}/api/push/subscriptions`, { headers: { 'x-push-key': KEY } });
+            if (!res.ok) { console.error(`subscriptions said ${res.status}`); process.exit(1); }
+            return (await res.json()).subscriptions ?? [];
+          };
+
+          // Same lenient decode web-push does (Buffer.from ignores junk), so
+          // what looks unusable here is unusable at send time too.
+          const bytes = (value) => Buffer.from(value ?? '', 'base64url').length;
+          const usable = (sub) =>
+            !!sub?.keys?.p256dh && bytes(sub.keys.p256dh) === 65 &&
+            !!sub?.keys?.auth && bytes(sub.keys.auth) >= 16;
+
+          const subs = await list();
+          console.log(`stored subscriptions: ${subs.length}`);
+          const dead = [];
+          for (const sub of subs) {
+            const ok = usable(sub);
+            console.log(`- ${ok ? 'ok' : 'UNUSABLE'} ${sub?.endpoint} p256dh=${bytes(sub?.keys?.p256dh)}B auth=${bytes(sub?.keys?.auth)}B`);
+            if (!ok) dead.push(sub.endpoint);
+          }
+
+          if (dead.length === 0) { console.log('nothing to prune'); process.exit(0); }
+          const prune = await fetch(`${SITE}/api/push/prune`, {
+            method: 'POST',
+            headers: { 'x-push-key': KEY, 'content-type': 'application/json' },
+            body: JSON.stringify({ endpoints: dead }),
+          });
+          console.log(`prune said ${prune.status} for ${dead.length} endpoint(s)`);
+          const after = await list();
+          console.log(`stored subscriptions after prune: ${after.length}`);
+          EOF
