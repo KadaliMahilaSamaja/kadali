@@ -45,6 +45,23 @@ const SUB_MAX_BYTES = 900;
 const SUB_LIST_CAP = 500;
 const PRUNE_CHUNK = 40;
 
+const REACTION_KINDS = ['love', 'clap', 'namaste'];
+const SLUG_RE = /^[a-z0-9][a-z0-9._/-]{0,120}$/i;
+
+function emptyReactions() {
+  return { love: 0, clap: 0, namaste: 0 };
+}
+
+function normalizeReactions(raw) {
+  const counts = emptyReactions();
+  if (!raw || typeof raw !== 'object') return counts;
+  for (const kind of REACTION_KINDS) {
+    const n = Number(raw[kind]);
+    counts[kind] = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+  return counts;
+}
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -352,6 +369,44 @@ export default {
       } catch {
         return json({ ok: false, error: 'kv-write-failed' }, 503);
       }
+    }
+
+    /* ——— reactions API: anonymous per-article counts in REACTIONS_KV.
+       Inert when REACTIONS_KV is not bound (503). ——— */
+    if (path === '/api/reactions') {
+      if (request.method === 'GET') {
+        if (!env.REACTIONS_KV) return json({ ok: false, error: 'not-configured' }, 503);
+        const slug = (url.searchParams.get('slug') ?? '').trim();
+        if (!SLUG_RE.test(slug)) return json({ ok: false, error: 'bad-slug' }, 400);
+        try {
+          const stored = await env.REACTIONS_KV.get(`article:${slug}`, 'json');
+          return json({ ok: true, counts: normalizeReactions(stored) });
+        } catch {
+          return json({ ok: false, error: 'kv-read-failed' }, 503);
+        }
+      }
+
+      if (request.method === 'POST') {
+        if (!env.REACTIONS_KV) return json({ ok: false, error: 'not-configured' }, 503);
+        const body = await readJson(request, 500);
+        const slug = typeof body?.slug === 'string' ? body.slug.trim() : '';
+        const kind = typeof body?.kind === 'string' ? body.kind : '';
+        const delta = body?.delta === 1 ? 1 : body?.delta === -1 ? -1 : 0;
+        if (!SLUG_RE.test(slug) || !REACTION_KINDS.includes(kind) || delta === 0) {
+          return json({ ok: false, error: 'bad-request' }, 400);
+        }
+        const key = `article:${slug}`;
+        try {
+          const current = normalizeReactions(await env.REACTIONS_KV.get(key, 'json'));
+          current[kind] = Math.max(0, current[kind] + delta);
+          await env.REACTIONS_KV.put(key, JSON.stringify(current));
+          return json({ ok: true, counts: current });
+        } catch {
+          return json({ ok: false, error: 'kv-write-failed' }, 503);
+        }
+      }
+
+      return methodNotAllowed('GET, POST');
     }
 
     if (path.startsWith('/api/')) return new Response(null, { status: 404 });

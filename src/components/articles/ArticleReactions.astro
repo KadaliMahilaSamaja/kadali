@@ -1,0 +1,159 @@
+---
+/**
+ * Per-article reactions bar (❤️ / 👏 / 🙏).
+ * Counts live in Cloudflare KV via /api/reactions; the reader's own toggles
+ * are remembered in localStorage (no cookies). Degrades gracefully when JS is
+ * off or REACTIONS_KV is not yet bound.
+ */
+import { ui } from '../../i18n/ui';
+
+interface Props {
+  slug: string;
+}
+
+const { slug } = Astro.props;
+const { articles: t } = ui;
+
+const items = [
+  { kind: 'love', emoji: '❤️', label: t.reactionLove },
+  { kind: 'clap', emoji: '👏', label: t.reactionClap },
+  { kind: 'namaste', emoji: '🙏', label: t.reactionNamaste },
+] as const;
+---
+
+<section
+  data-reactions={slug}
+  aria-labelledby="reactions-heading"
+  class="not-prose mt-12 border-t border-ink/10 pt-8"
+>
+  <h2
+    id="reactions-heading"
+    class="font-ui text-sm font-semibold tracking-wide text-leaf"
+  >
+    <span data-kn lang="kn">{t.reactionsHeading.kn}</span>
+    <span data-en>{t.reactionsHeading.en}</span>
+  </h2>
+
+  <div class="mt-4 flex flex-wrap items-center gap-3">
+    {
+      items.map(({ kind, emoji, label }) => (
+        <button
+          type="button"
+          data-reaction-btn={kind}
+          aria-pressed="false"
+          class="group inline-flex cursor-pointer items-center gap-2 border border-ink/15 bg-cream px-3.5 py-2 font-ui text-sm font-medium text-ink transition-colors duration-200 hover:border-leaf hover:bg-jasmine/60 aria-pressed:border-leaf aria-pressed:bg-leaf aria-pressed:text-cream"
+        >
+          <span aria-hidden="true" class="text-base leading-none">{emoji}</span>
+          <span>
+            <span data-kn lang="kn">{label.kn}</span>
+            <span data-en>{label.en}</span>
+          </span>
+          <span
+            data-reaction-count={kind}
+            class="ml-0.5 tabular-nums text-xs text-stone group-aria-pressed:text-cream/90"
+          >
+            0
+          </span>
+        </button>
+      ))
+    }
+  </div>
+</section>
+
+<script>
+  const STORAGE_KEY = 'kadali-reactions';
+  type ReactionMap = Record<string, string[]>;
+
+  function readSaved(): ReactionMap {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeSaved(map: ReactionMap) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+    } catch {
+      /* storage disabled / private mode */
+    }
+  }
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-reactions]')) {
+    const slug = root.dataset.reactions ?? '';
+    if (!slug) continue;
+
+    const counts: Record<string, number> = { love: 0, clap: 0, namaste: 0 };
+    const saved = readSaved();
+    const mine = new Set<string>(Array.isArray(saved[slug]) ? saved[slug] : []);
+
+    const render = () => {
+      for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-reaction-btn]')) {
+        const kind = btn.dataset.reactionBtn ?? '';
+        btn.setAttribute('aria-pressed', mine.has(kind) ? 'true' : 'false');
+        const counter = btn.querySelector<HTMLElement>('[data-reaction-count]');
+        if (counter) counter.textContent = String(counts[kind] ?? 0);
+      }
+    };
+
+    render();
+
+    fetch(`/api/reactions?slug=${encodeURIComponent(slug)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.ok && data.counts) {
+          for (const key of Object.keys(counts)) {
+            const n = Number(data.counts[key]);
+            counts[key] = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+          }
+          render();
+        }
+      })
+      .catch(() => {
+        /* offline or local dev without worker */
+      });
+
+    for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-reaction-btn]')) {
+      btn.addEventListener('click', async () => {
+        const kind = btn.dataset.reactionBtn ?? '';
+        if (!kind) return;
+
+        const adding = !mine.has(kind);
+        const delta = adding ? 1 : -1;
+
+        if (adding) mine.add(kind);
+        else mine.delete(kind);
+        counts[kind] = Math.max(0, (counts[kind] ?? 0) + delta);
+
+        const nextSaved = readSaved();
+        nextSaved[slug] = [...mine];
+        writeSaved(nextSaved);
+        render();
+
+        try {
+          const res = await fetch('/api/reactions', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ slug, kind, delta }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.ok && data.counts) {
+              for (const key of Object.keys(counts)) {
+                const n = Number(data.counts[key]);
+                counts[key] = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+              }
+              render();
+            }
+          }
+        } catch {
+          /* keep optimistic local state */
+        }
+      });
+    }
+  }
+</script>

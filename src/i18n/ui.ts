@@ -274,6 +274,10 @@ export const ui = {
     viewerTitle: { kn: 'ಚಿತ್ರ ವೀಕ್ಷಣೆ', en: 'Image view' },
     viewerBranded: { kn: 'ಕದಳಿ ವನಿತಾ ಸಮಾಜ · ಚಿತ್ರ ವೀಕ್ಷಣೆ', en: 'Kadali Vanita Samaja · Image view' },
     clickToZoom: { kn: 'ದೊಡ್ಡದಾಗಿ ನೋಡಲು ಕ್ಲಿಕ್ ಮಾಡಿ', en: 'Click to view larger' },
+    reactionsHeading: { kn: 'ಈ ಬರಹ ನಿಮಗೆ ಹೇಗನಿಸಿತು?', en: 'How did you feel about this piece?' },
+    reactionLove: { kn: 'ಮೆಚ್ಚುಗೆ', en: 'Loved it' },
+    reactionClap: { kn: 'ಶಹಬ್ಬಾಸ್', en: 'Bravo' },
+    reactionNamaste: { kn: 'ವಂದನೆ', en: 'Respect' },
   },
 
   /* ——— Events ——— */
