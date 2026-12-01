@@ -42,10 +42,11 @@ const PRUNE_CHUNK = 40;
 /**
  * web-push's pre-flight key checks (its encryption-helper) throw plain
  * Errors with no HTTP status: the stored keys can never be encrypted for.
- * Unlike 404/410, no push service will ever report such a record dead, so
- * prune it ourselves or it fails every future send.
+ * Node's crypto adds the same for a 65-byte key that isn't a valid EC
+ * point. Unlike 404/410, no push service will ever report such a record
+ * dead, so prune it ourselves or it fails every future send.
  */
-const UNSUBSCRIBABLE = /^The subscription (p256dh|auth key) |^No user auth provided/;
+const UNSUBSCRIBABLE = /^The subscription (p256dh|auth key) |^No user auth provided|not valid for specified curve/;
 
 // Only these collections announce; others (announcements, galleries…) can be
 // added here when the club wants them.

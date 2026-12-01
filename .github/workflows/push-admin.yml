@@ -1,6 +1,6 @@
 # TEMPORARY ops job: inspect PUSH_KV subscriptions and prune records whose
 # encryption keys are unusable for sending (runbook: docs/push-notifications.md).
-# Remove once the malformed record is cleaned up.
+# Remove once the malformed records are cleaned up.
 name: Push subscriptions admin (temp)
 
 on:
@@ -13,23 +13,15 @@ jobs:
   clean:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Catch-up announce the Group Day article (missed while the probe record poisoned the list)
+      - name: Prune the leftover shape-probe record (never reaches a push service — curve error is local only)
         env:
           SITE_ORIGIN: https://kadali.org
-          BEFORE_SHA: e1b7489c8dbd4384e25ab6468ab8be5f7c50170c
-          AFTER_SHA: 83126b4bfa2e655ebea4873c4e32e5a065fbd22e
-          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
-          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
-          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
           PUSH_ADMIN_KEY: ${{ secrets.PUSH_ADMIN_KEY }}
         run: |
-          npm install web-push --no-save --no-audit --no-fund
-          node scripts/notify.mjs
+          curl -s -o /dev/null -w "probe prune -> %{http_code}\n" -X POST \
+            -H "x-push-key: $PUSH_ADMIN_KEY" -H "content-type: application/json" \
+            -d '{"endpoints":["https://fcm.googleapis.com/fcm/send/probe-shape-test"]}' \
+            "$SITE_ORIGIN/api/push/prune"
 
       - name: Inspect and prune unusable subscriptions
         env:
