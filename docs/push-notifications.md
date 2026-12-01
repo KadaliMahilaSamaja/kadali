@@ -110,6 +110,11 @@ real publish through the CMS — the Actions log names the entries it found.
 - "Nothing announces" after a publish → check the Actions log for the
   `[notify]` lines: an empty diff (`M` not `A`), a `draft: true` skip and a
   missing `BEFORE_SHA` (manual rerun) are all deliberate no-ops.
+- `send failed (no status)` in the log (p256dh/auth key length, "not valid
+  for specified curve") → a stored record's keys can't be encrypted for —
+  such records are rejected at subscribe time (2026-12-01) and pruned by
+  the sender like 404/410 ones; a shape-valid probe can still be removed
+  by hand through the admin prune endpoint.
 - `subscriptions unavailable (404)` in the log → `PUSH_ADMIN_KEY` (GitHub)
   and `PUSH_KEY` (Pages secret) disagree.
 - `503 not-configured` from the push API → the `PUSH_KV` binding or the
