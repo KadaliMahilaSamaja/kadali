@@ -334,6 +334,27 @@ export const ui = {
       kn: 'ಪ್ರತಿಕ್ರಿಯೆ ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ — ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
       en: 'Could not post your comment — please try again.',
     },
+
+    /* ——— unlisted live-test page for the comment form and reactions ——— */
+    testPage: {
+      title: { kn: 'ಪ್ರತಿಕ್ರಿಯೆ ಪರೀಕ್ಷಾ ಪುಟ', en: 'Comment test page' },
+      hint: {
+        kn: 'ಈ ಪುಟವನ್ನು ತಾಣದ ಎಲ್ಲಿಯೂ ಪಟ್ಟಿ ಮಾಡಿಲ್ಲ.',
+        en: 'This page is not listed anywhere on the site.',
+      },
+      body1: {
+        kn: 'ಇಲ್ಲಿ ಕಾರ್ಯಸಮಿತಿ ಪ್ರತಿಕ್ರಿಯೆ ಫಾರ್ಮ್ ಮತ್ತು ಮೆಚ್ಚುಗೆ ತೋರಿಸುವ ಗುಂಡಿಗಳು ಸರಿಯಾಗಿ ಕೆಲಸ ಮಾಡುತ್ತಿವೆಯೇ ಎಂಬುದನ್ನು ಪರೀಕ್ಷಿಸುತ್ತದೆ. ಬಯಸಿದರೆ ನೀವೂ ಹೆಸರು ಬರೆದು ಒಂದು ಮಾತು ಹಂಚಿ, ಗುಂಡಿಗಳನ್ನು ಒತ್ತಿ ನೋಡಿ.',
+        en: 'Here the committee tests that the comment form and the reaction buttons work as they should. If you like, write a name, share a note, and try the buttons.',
+      },
+      body2: {
+        kn: 'ಗಮನಿಸಿ: ಇಲ್ಲಿ ಹಂಚಿದ ಎಲ್ಲವೂ ನಿಜವಾದ ತಾಣದ ದತ್ತಾಂಶವಾಗಿ ಉಳಿಯುತ್ತದೆ. ಪರೀಕ್ಷೆ ಮುಗಿದ ಬಳಿಕ ಕಾರ್ಯಸಮಿತಿ ಈ ಪುಟ ಮತ್ತು ಇಲ್ಲಿನ ಮಾತುಗಳನ್ನು ತೆಗೆದುಹಾಕುತ್ತದೆ.',
+        en: 'Please note: everything shared here is kept as the site’s real production data. Once testing is done, the committee will remove this page and the notes on it.',
+      },
+      description: {
+        kn: 'ಪ್ರತಿಕ್ರಿಯೆ ವ್ಯವಸ್ಥೆಯ ಆಂತರಿಕ ಪರೀಕ್ಷಾ ಪುಟ — ತಾಣದ ಎಲ್ಲಿಯೂ ಪಟ್ಟಿ ಮಾಡಿಲ್ಲ.',
+        en: 'Internal test page for the comment and reaction features — not listed anywhere on the site.',
+      },
+    },
   },
 
   /* ——— Events ——— */

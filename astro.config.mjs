@@ -11,10 +11,15 @@ export default defineConfig({
   compressHTML: true,
   integrations: [
     sitemap({
-      // The ceremony control page is internal — never in the sitemap.
+      // The ceremony control page and the unlisted comment-test page are
+      // internal — never in the sitemap.
       filter: (page) => {
         const path = new URL(page).pathname;
-        return path !== '/launch' && !path.startsWith('/launch/');
+        return (
+          path !== '/launch' &&
+          !path.startsWith('/launch/') &&
+          path.replace(/\/$/, '') !== '/articles/comment-test'
+        );
       },
     }),
   ],

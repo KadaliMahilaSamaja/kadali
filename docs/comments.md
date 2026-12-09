@@ -79,3 +79,17 @@ Reuses existing helpers (`json`, `methodNotAllowed`, `readJson` with `maxChars: 
      Used as the `x-comments-key` header on `DELETE /api/comments?slug=<slug>&id=<id>`.
   3. **Optional WAF rate limit**: add 1 free Cloudflare WAF Rate Limiting rule on `POST /api/comments` (e.g. 5 req/min per IP) in the Cloudflare Zone dashboard (**Security → WAF → Rate limiting rules**).
   4. **Deploy**: push to `main` (or run the GitHub Actions workflow) so the updated `wrangler.toml` binding and `_worker.js` go live.
+
+---
+
+## 7. Live test page
+- **Production URL**: https://kadali.org/articles/comment-test — an unlisted page for trying the comment form and the reaction buttons without touching real articles.
+- **Not a CMS entry**: it is a standalone page (`src/pages/articles/comment-test.astro`), deliberately outside the `articles` content collection, so it can never appear in `/articles`, the homepage rail, or related writings. Nothing lives under `src/content/`.
+- **Kept out of discovery**: excluded from the sitemap via the `filter` in `astro.config.mjs`, `Disallow: /articles/comment-test/` in `public/robots.txt`, and `<meta name="robots" content="noindex, nofollow">` via the `noindex` prop on `BaseLayout`/`Seo`.
+- **Worker existence check**: because it is a real static file at `/articles/comment-test/index.html`, the Worker's first-write `HEAD` check (§2) passes and `comment-test` can receive comments like any real article.
+- **Storage**: its comments live under the KV key `article:comment-test` in `COMMENTS_KV`; its reaction counts under the same key in `REACTIONS_KV` (binding `REACTIONS_KV`, namespace `kadali-reactions`, id `d97f6760925f46fbb0573e001d26833d`; the binding lives in `wrangler.toml`).
+- **Retiring the page**: delete `src/pages/articles/comment-test.astro`, the sitemap filter clause, and the `robots.txt` line, then redeploy. Optionally delete the two KV keys (`--remote` is what makes Wrangler touch the real namespaces instead of its local copy):
+  ```sh
+  wrangler kv key delete "article:comment-test" --namespace-id af12d0b0b9e84cdcac64228f5b4db773 --remote
+  wrangler kv key delete "article:comment-test" --namespace-id d97f6760925f46fbb0573e001d26833d --remote
+  ```

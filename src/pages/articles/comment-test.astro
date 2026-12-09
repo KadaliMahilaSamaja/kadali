@@ -1,0 +1,79 @@
+---
+// Unlisted live-test page for the comment form and the reaction buttons.
+// Deliberately NOT a member of the `articles` content collection — a
+// standalone page at /articles/comment-test/ (a real static file, so the
+// Worker's first-write HEAD existence check passes). It never shows up in
+// /articles, the homepage rail or related writings, and is kept out of
+// discovery via noindex, the sitemap filter and robots.txt. Anything posted
+// here is real production data (KV keys `article:comment-test`).
+// Runbook: docs/comments.md §7.
+import BaseLayout from '../../components/BaseLayout.astro';
+import Beads from '../../components/motifs/Beads.astro';
+import ArticleReactions from '../../components/articles/ArticleReactions.astro';
+import ArticleComments from '../../components/articles/ArticleComments.astro';
+import { ui } from '../../i18n/ui';
+
+const { articles: t } = ui;
+const { title, description } = t.testPage;
+---
+
+<BaseLayout
+  title={`${title.kn} · ಕದಳಿ ವನಿತಾ ಸಮಾಜ`}
+  titleEn={`${title.en} · Kadali Vanita Samaja`}
+  description={description.kn}
+  descriptionEn={description.en}
+  type="website"
+  noindex
+>
+  <article class="bg-cream">
+    <div class="mx-auto max-w-3xl px-4 pt-10 sm:px-6">
+      <nav aria-label="ಸ್ಥಳ ಸೂಚಿ" class="font-ui text-sm text-stone">
+        <ol class="flex flex-wrap items-center gap-2">
+          <li>
+            <a href="/" class="underline-offset-4 hover:text-leaf hover:underline">
+              <span data-kn lang="kn">{t.breadcrumbHome.kn}</span>
+              <span data-en>{t.breadcrumbHome.en}</span>
+            </a>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li>
+            <a href="/articles" class="underline-offset-4 hover:text-leaf hover:underline">
+              <span data-kn lang="kn">{t.breadcrumbArticles.kn}</span>
+              <span data-en>{t.breadcrumbArticles.en}</span>
+            </a>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li aria-current="page" class="text-ink"><span lang="kn">{title.kn}</span></li>
+        </ol>
+      </nav>
+
+      <header class="mt-10">
+        <h1 class="font-display text-4xl leading-tight font-semibold text-ink md:text-5xl">
+          <span lang="kn">{title.kn}</span>
+        </h1>
+        <p class="mt-4 font-ui text-sm font-medium text-stone">
+          <span data-kn lang="kn">{t.testPage.hint.kn}</span>
+          <span data-en>{t.testPage.hint.en}</span>
+        </p>
+      </header>
+    </div>
+
+    <div class="prose-kadali mx-auto mt-12 max-w-3xl px-4 sm:px-6">
+      <p>
+        <span data-kn lang="kn">{t.testPage.body1.kn}</span>
+        <span data-en>{t.testPage.body1.en}</span>
+      </p>
+      <p>
+        <span data-kn lang="kn">{t.testPage.body2.kn}</span>
+        <span data-en>{t.testPage.body2.en}</span>
+      </p>
+      <ArticleReactions slug="comment-test" />
+    </div>
+
+    <div class="mx-auto max-w-3xl px-4 sm:px-6">
+      <ArticleComments slug="comment-test" />
+    </div>
+  </article>
+
+  <Beads class="mx-auto mt-14 block w-44 text-turmeric" />
+</BaseLayout>

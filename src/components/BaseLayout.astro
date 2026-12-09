@@ -26,10 +26,19 @@ interface Props {
   descriptionEn?: string;
   image?: string;
   type?: 'website' | 'article';
+  /** Keep the page out of search indexes — for unlisted internal pages. */
+  noindex?: boolean;
 }
 
-const { title, titleEn, description, descriptionEn, image, type = 'website' } =
-  Astro.props;
+const {
+  title,
+  titleEn,
+  description,
+  descriptionEn,
+  image,
+  type = 'website',
+  noindex = false,
+} = Astro.props;
 
 // The Kannada variants are what crawlers see; the English mirrors ride on
 // <body> data attributes below and are swapped in client-side by i18n/client.
@@ -105,7 +114,13 @@ const jsonLd = [
         /* no flag, no veil */
       }
     </script>
-    <Seo title={title} description={description} image={image} type={type} />
+    <Seo
+      title={title}
+      description={description}
+      image={image}
+      type={type}
+      noindex={noindex}
+    />
     <link
       rel="preload"
       as="font"
