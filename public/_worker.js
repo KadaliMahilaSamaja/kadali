@@ -48,6 +48,94 @@ const PRUNE_CHUNK = 40;
 const REACTION_KINDS = ['love', 'clap', 'namaste'];
 const SLUG_RE = /^[a-z0-9][a-z0-9._/-]{0,120}$/i;
 
+const COMMENTS_MAX = 200;
+const COMMENT_NAME_MIN = 2;
+const COMMENT_NAME_MAX = 60;
+const COMMENT_BODY_MIN = 2;
+const COMMENT_BODY_MAX = 900;
+const COMMENT_SLUG_RE = /^[a-z0-9][a-z0-9._/-]{0,120}$/;
+/* Strip dangerous control characters while preserving \t, \n, and Kannada
+ * ZWNJ (\u200C) / ZWJ (\u200D). */
+const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+const EXPLICIT_LINK_RE = /(?:https?:\/\/|www\.|mailto:|\bt\.me\/|\bwa\.me\/)/i;
+/* Unmistakable TLDs: case-insensitive, ≥2 chars before dot (allows B.Com / M.Com). */
+const BARE_DOMAIN_CI_RE =
+  /(?<![a-z0-9])[a-z0-9-]{2,}\.(?:com|net|org|xyz|info|biz|shop|site|online|app|dev|tk|top|click|link)\b/i;
+/* English-word-colliding TLDs: lowercase TLD only so typos like
+ * "Very nice.In Kannada..." or "Thank you.Me too" don't false-positive. */
+const BARE_DOMAIN_LC_RE =
+  /(?<![a-zA-Z0-9])[a-zA-Z0-9-]{2,}\.(?:in|co|io|me|ly)\b/;
+
+function normalizeCommentSlug(raw) {
+  if (typeof raw !== 'string') return null;
+  const slug = raw.trim().toLowerCase();
+  if (!COMMENT_SLUG_RE.test(slug)) return null;
+  if (slug.includes('..') || slug.endsWith('/') || slug.includes('//')) return null;
+  return slug;
+}
+
+function sanitizeCommentText(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/\r\n?/g, '\n')
+    .replace(CONTROL_CHARS_RE, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function sanitizeCommentName(raw) {
+  return sanitizeCommentText(raw)
+    .replace(/[\n\t ]+/g, ' ')
+    .trim();
+}
+
+function containsLink(text) {
+  return (
+    EXPLICIT_LINK_RE.test(text) ||
+    BARE_DOMAIN_CI_RE.test(text) ||
+    BARE_DOMAIN_LC_RE.test(text)
+  );
+}
+
+function normalizeComments(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (
+      item &&
+      typeof item === 'object' &&
+      typeof item.id === 'string' &&
+      typeof item.name === 'string' &&
+      typeof item.body === 'string' &&
+      typeof item.at === 'string'
+    ) {
+      out.push({ id: item.id, name: item.name, body: item.body, at: item.at });
+    }
+  }
+  return out;
+}
+
+/**
+ * Verify a static article page exists on first KV write so fake slugs cannot
+ * pollute COMMENTS_KV. Cloudflare Pages ASSETS can return 308 on /articles/slug/,
+ * so check /articles/<slug>/index.html first, then /articles/<slug>.
+ */
+async function articleExists(env, url, slug) {
+  if (!env.ASSETS || typeof env.ASSETS.fetch !== 'function') return false;
+  try {
+    const indexRes = await env.ASSETS.fetch(
+      new Request(new URL(`/articles/${slug}/index.html`, url.origin), { method: 'HEAD' }),
+    );
+    if (indexRes.ok) return true;
+    const pageRes = await env.ASSETS.fetch(
+      new Request(new URL(`/articles/${slug}`, url.origin), { method: 'HEAD' }),
+    );
+    return pageRes.status === 200 || pageRes.status === 308;
+  } catch {
+    return false;
+  }
+}
+
 function emptyReactions() {
   return { love: 0, clap: 0, namaste: 0 };
 }
@@ -127,6 +215,10 @@ async function launchKeyOk(request, env) {
 
 async function pushKeyOk(request, env) {
   return secretMatches(request.headers.get('x-push-key') ?? '', env.PUSH_KEY);
+}
+
+async function commentsKeyOk(request, env) {
+  return secretMatches(request.headers.get('x-comments-key') ?? '', env.COMMENTS_KEY);
 }
 
 /**
@@ -407,6 +499,136 @@ export default {
       }
 
       return methodNotAllowed('GET, POST');
+    }
+
+    /* ——— comments API: lightweight per-article comments in COMMENTS_KV.
+       Inert when COMMENTS_KV is not bound (503). Admin DELETE is gated by
+       x-comments-key matching COMMENTS_KEY (no Origin check for curl). ——— */
+    if (path === '/api/comments') {
+      if (request.method === 'GET') {
+        if (!env.COMMENTS_KV) return json({ ok: false, error: 'not-configured' }, 503);
+        const slug = normalizeCommentSlug(url.searchParams.get('slug'));
+        if (!slug) return json({ ok: false, error: 'bad-slug' }, 400);
+        try {
+          const stored = await env.COMMENTS_KV.get(`article:${slug}`, 'json');
+          return json({ ok: true, comments: normalizeComments(stored) });
+        } catch {
+          return json({ ok: false, error: 'kv-read-failed' }, 503);
+        }
+      }
+
+      if (request.method === 'POST') {
+        if (!env.COMMENTS_KV) return json({ ok: false, error: 'not-configured' }, 503);
+        const origin = request.headers.get('origin');
+        if (!origin || origin !== url.origin) {
+          return json({ ok: false, error: 'bad-origin' }, 403);
+        }
+        const body = await readJson(request, 4000);
+        if (!body || typeof body !== 'object') {
+          return json({ ok: false, error: 'bad-request' }, 400);
+        }
+        const slug = normalizeCommentSlug(body.slug);
+        if (!slug) return json({ ok: false, error: 'bad-slug' }, 400);
+
+        const name = sanitizeCommentName(body.name);
+        const text = sanitizeCommentText(body.body);
+
+        // Honeypot: if filled, return an indistinguishable 200 without writing to KV.
+        if (typeof body.hp_code === 'string' && body.hp_code.trim().length > 0) {
+          let existing = [];
+          try {
+            existing = normalizeComments(await env.COMMENTS_KV.get(`article:${slug}`, 'json'));
+          } catch {
+            /* ignore — stay silent */
+          }
+          const fake = {
+            id: crypto.randomUUID(),
+            name: name || 'Reader',
+            body: text,
+            at: new Date().toISOString(),
+          };
+          return json({ ok: true, comment: fake, comments: [...existing, fake] }, 200);
+        }
+
+        if (name.length < COMMENT_NAME_MIN || name.length > COMMENT_NAME_MAX) {
+          return json({ ok: false, error: 'bad-name' }, 400);
+        }
+        if (text.length < COMMENT_BODY_MIN || text.length > COMMENT_BODY_MAX) {
+          return json({ ok: false, error: 'bad-body' }, 400);
+        }
+        if (containsLink(name) || containsLink(text)) {
+          return json({ ok: false, error: 'links-not-allowed' }, 400);
+        }
+
+        const key = `article:${slug}`;
+        let stored;
+        try {
+          stored = await env.COMMENTS_KV.get(key, 'json');
+        } catch {
+          return json({ ok: false, error: 'kv-read-failed' }, 503);
+        }
+
+        if (stored === null) {
+          if (!(await articleExists(env, url, slug))) {
+            return json({ ok: false, error: 'unknown-article' }, 404);
+          }
+        }
+
+        const current = normalizeComments(stored);
+        if (current.length >= COMMENTS_MAX) {
+          return json({ ok: false, error: 'comments-closed' }, 400);
+        }
+
+        const recent = current.slice(-25);
+        if (recent.some((c) => c.name === name && c.body === text)) {
+          return json({ ok: false, error: 'duplicate-comment' }, 409);
+        }
+
+        const comment = {
+          id: crypto.randomUUID(),
+          name,
+          body: text,
+          at: new Date().toISOString(),
+        };
+        const next = [...current, comment];
+        try {
+          await env.COMMENTS_KV.put(key, JSON.stringify(next));
+        } catch {
+          return json({ ok: false, error: 'kv-write-failed' }, 503);
+        }
+        return json({ ok: true, comment, comments: next }, 201);
+      }
+
+      if (request.method === 'DELETE') {
+        if (!env.COMMENTS_KEY) return json({ ok: false, error: 'not-configured' }, 503);
+        if (!(await commentsKeyOk(request, env))) {
+          return new Response(null, { status: 404 });
+        }
+        if (!env.COMMENTS_KV) return json({ ok: false, error: 'not-armed' }, 503);
+        const slug = normalizeCommentSlug(url.searchParams.get('slug'));
+        const id = (url.searchParams.get('id') ?? '').trim();
+        if (!slug || !id || id.length > 100) {
+          return json({ ok: false, error: 'bad-request' }, 400);
+        }
+        const key = `article:${slug}`;
+        try {
+          const current = normalizeComments(await env.COMMENTS_KV.get(key, 'json'));
+          const next = current.filter((c) => c.id !== id);
+          const deleted = next.length !== current.length;
+          if (deleted) {
+            if (next.length === 0) {
+              await env.COMMENTS_KV.delete(key);
+            } else {
+              await env.COMMENTS_KV.put(key, JSON.stringify(next));
+            }
+          }
+          return json({ ok: true, deleted, remaining: next.length });
+        } catch {
+          return json({ ok: false, error: 'kv-write-failed' }, 503);
+        }
+      }
+
+      return methodNotAllowed('GET, POST, DELETE');
     }
 
     if (path.startsWith('/api/')) return new Response(null, { status: 404 });

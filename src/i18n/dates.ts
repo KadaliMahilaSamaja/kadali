@@ -78,6 +78,16 @@ export function formatDate(date: Date): Bi {
   return { kn: `${day} ${month.kn} ${year}`, en: `${day} ${month.en} ${year}` };
 }
 
+/** "13 ನವೆಂಬರ್ 2026 · ಸಂಜೆ 4:00" / "13 November 2026 · 4:00 pm" (IST). */
+export function formatIstDateTime(date: Date): Bi {
+  const { day, month, year } = istInstant(date);
+  const time = istTimeRange(date);
+  return {
+    kn: `${day} ${month.kn} ${year} · ${time.kn}`,
+    en: `${day} ${month.en} ${year} · ${time.en}`,
+  };
+}
+
 /** "13" — the big day number for date blocks (UTC, date-only fields). */
 export function dayOfMonth(date: Date): string {
   return UTC_DAY.format(date);

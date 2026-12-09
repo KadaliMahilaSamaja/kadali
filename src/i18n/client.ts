@@ -28,6 +28,14 @@ export const PWA_DISMISS_KEY = 'kadali-pwa-dismissed';
 export const PUSH_DISMISS_KEY = 'kadali-push-dismissed';
 export const PUSH_SUBSCRIBED_KEY = 'kadali-push-subscribed';
 
+/**
+ * Convenience keys for article engagement (see ArticleComments.astro and
+ * ArticleReactions.astro): remembers the commenter's name and which reactions
+ * the reader toggled. Same localStorage family, never a cookie.
+ */
+export const COMMENTER_NAME_KEY = 'kadali-commenter-name';
+export const REACTIONS_KEY = 'kadali-reactions';
+
 export type Locale = 'kn' | 'en';
 
 /** The language the document is currently showing (set by the pre-paint script). */
@@ -72,8 +80,8 @@ export function applyLocale(locale: Locale, persist = true): void {
   const desc = locale === 'en' ? descEn : descKn;
   if (meta && desc) meta.setAttribute('content', desc);
 
-  // Search inputs carry an English placeholder via data-ph-en.
-  for (const el of document.querySelectorAll<HTMLInputElement>('[data-ph-en]')) {
+  // Inputs and textareas carry an English placeholder via data-ph-en.
+  for (const el of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-ph-en]')) {
     const kn = el.dataset.phKn ?? el.getAttribute('placeholder') ?? '';
     el.placeholder = locale === 'en' ? (el.dataset.phEn ?? kn) : kn;
   }

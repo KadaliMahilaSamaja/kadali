@@ -9,6 +9,7 @@ import ArticleCard from '../../components/articles/ArticleCard.astro';
 import ShareLinks from '../../components/articles/ShareLinks.astro';
 import AuthorBio from '../../components/articles/AuthorBio.astro';
 import ArticleReactions from '../../components/articles/ArticleReactions.astro';
+import ArticleComments from '../../components/articles/ArticleComments.astro';
 import ArticleLightbox from '../../components/articles/ArticleLightbox.astro';
 import { getAuthorProfile } from '../../lib/authors';
 import { ui } from '../../i18n/ui';
@@ -176,6 +177,10 @@ const shareUrl = new URL(
       <Content />
       <ArticleReactions slug={post.id} />
       <AuthorBio author={authorProfile} articlesCount={authorArticlesCount} />
+    </div>
+
+    <div class="mx-auto max-w-3xl px-4 sm:px-6">
+      <ArticleComments slug={post.id} />
     </div>
   </article>
 

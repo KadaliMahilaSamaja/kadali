@@ -278,6 +278,62 @@ export const ui = {
     reactionLove: { kn: 'ಮೆಚ್ಚುಗೆ', en: 'Loved it' },
     reactionClap: { kn: 'ಶಹಬ್ಬಾಸ್', en: 'Bravo' },
     reactionNamaste: { kn: 'ವಂದನೆ', en: 'Respect' },
+    commentsHeading: { kn: 'ಪ್ರತಿಕ್ರಿಯೆಗಳು', en: 'Comments' },
+    commentsCountSingular: { kn: 'ಪ್ರತಿಕ್ರಿಯೆ', en: 'comment' },
+    commentsCountPlural: { kn: 'ಪ್ರತಿಕ್ರಿಯೆಗಳು', en: 'comments' },
+    commentsNameLabel: { kn: 'ನಿಮ್ಮ ಹೆಸರು', en: 'Your name' },
+    commentsNamePlaceholder: { kn: 'ಉದಾ: ಶಾರದಾ ಭಟ್', en: 'e.g. Sharada Bhat' },
+    commentsBodyLabel: { kn: 'ನಿಮ್ಮ ಮಾತು', en: 'Your comment' },
+    commentsBodyPlaceholder: {
+      kn: 'ಈ ಬರಹದ ಬಗ್ಗೆ ನಿಮ್ಮ ಅನಿಸಿಕೆ ಬರೆಯಿರಿ…',
+      en: 'Share your thoughts on this piece…',
+    },
+    commentsNote: {
+      kn: 'ನಿಮ್ಮ ಹೆಸರು ಮತ್ತು ಪ್ರತಿಕ್ರಿಯೆ ಇಲ್ಲಿ ಸಾರ್ವಜನಿಕವಾಗಿ ಕಾಣಿಸುತ್ತದೆ. ಇಮೇಲ್ ಬೇಡ, ಲಿಂಕ್‌ಗಳನ್ನು ಹಾಕುವಂತಿಲ್ಲ.',
+      en: 'Your name and comment appear publicly here. No email needed; links are not allowed.',
+    },
+    commentsSubmit: { kn: 'ಪ್ರತಿಕ್ರಿಯೆ ಹಂಚಿ', en: 'Post comment' },
+    commentsSubmitting: { kn: 'ಹಂಚಲಾಗುತ್ತಿದೆ…', en: 'Posting…' },
+    commentsEmpty: {
+      kn: 'ಇನ್ನೂ ಪ್ರತಿಕ್ರಿಯೆಗಳಿಲ್ಲ — ಮೊದಲ ಮಾತು ನಿಮ್ಮದಾಗಲಿ.',
+      en: 'No comments yet — be the first to share a note.',
+    },
+    commentsClosed: {
+      kn: 'ಈ ಬರಹಕ್ಕೆ ಪ್ರತಿಕ್ರಿಯೆಗಳ ಮಿತಿ ತುಂಬಿದೆ.',
+      en: 'Comments are closed for this piece.',
+    },
+    commentsUnavailable: {
+      kn: 'ಪ್ರತಿಕ್ರಿಯೆಗಳು ಈಗ ಲಭ್ಯವಿಲ್ಲ — ಸ್ವಲ್ಪ ಹೊತ್ತಿನ ನಂತರ ಮತ್ತೆ ನೋಡಿ.',
+      en: 'Comments are currently unavailable — please check back later.',
+    },
+    commentsPosted: {
+      kn: 'ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆ ದಾಖಲಾಗಿದೆ — ಧನ್ಯವಾದಗಳು.',
+      en: 'Your comment has been posted — thank you.',
+    },
+    commentsErrName: {
+      kn: 'ದಯವಿಟ್ಟು 2 ರಿಂದ 60 ಅಕ್ಷರಗಳೊಳಗೆ ಹೆಸರು ಬರೆಯಿರಿ.',
+      en: 'Please enter a name between 2 and 60 characters.',
+    },
+    commentsErrBody: {
+      kn: 'ದಯವಿಟ್ಟು 2 ರಿಂದ 900 ಅಕ್ಷರಗಳೊಳಗೆ ಪ್ರತಿಕ್ರಿಯೆ ಬರೆಯಿರಿ.',
+      en: 'Please write a comment between 2 and 900 characters.',
+    },
+    commentsErrLinks: {
+      kn: 'ಪ್ರತಿಕ್ರಿಯೆಯಲ್ಲಿ ಲಿಂಕ್‌ಗಳನ್ನು ಹಾಕುವಂತಿಲ್ಲ.',
+      en: 'Links are not allowed in comments.',
+    },
+    commentsErrDuplicate: {
+      kn: 'ಇದೇ ಪ್ರತಿಕ್ರಿಯೆ ಈಗಾಗಲೇ ದಾಖಲಾಗಿದೆ.',
+      en: 'This comment has already been posted.',
+    },
+    commentsErrClosed: {
+      kn: 'ಈ ಬರಹಕ್ಕೆ ಪ್ರತಿಕ್ರಿಯೆಗಳ ಮಿತಿ ತುಂಬಿದೆ.',
+      en: 'Comments are closed for this piece.',
+    },
+    commentsErrGeneric: {
+      kn: 'ಪ್ರತಿಕ್ರಿಯೆ ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ — ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
+      en: 'Could not post your comment — please try again.',
+    },
   },
 
   /* ——— Events ——— */
@@ -352,10 +408,10 @@ export const ui = {
       en: 'Meetings happen around Chowki Matha in Shivamogga; message us first and we’ll confirm a good time.',
     },
     viewMap: { kn: 'ನಕ್ಷೆಯಲ್ಲಿ ನೋಡಿ', en: 'View on map' },
-    noFormTitle: { kn: 'ಅರ್ಜಿ ಇಲ್ಲ — ಬೇಕಾಗಿಲ್ಲ', en: 'No forms — none needed' },
+    noFormTitle: { kn: 'ಸಂಪರ್ಕ ಅರ್ಜಿ ಇಲ್ಲ — ಬೇಕಾಗಿಲ್ಲ', en: 'No contact form — none needed' },
     noFormLede: {
-      kn: 'ಈ ಜಾಲತಾಣದಲ್ಲಿ ಯಾವುದೇ ಫಾರ್ಮ್ ಇಲ್ಲ, ದತ್ತಾಂಶ ಸಂಗ್ರಹವಿಲ್ಲ. ಇಮೇಲ್ ಕೊಂಡಿ ನಿಮ್ಮದೇ ಮೇಲ್ ಅಪ್ಲಿಕೇಶನ್ ತೆರೆಯುತ್ತದೆ — ನಿಮ್ಮ ಸಂದೇಶ ನೇರವಾಗಿ ಸಮಾಜಕ್ಕೆ ಬರುತ್ತದೆ, ಬೇರೆ ಯಾವುದೇ ಸರ್ವರ್‌ಗೆ ಹೋಗುವುದಿಲ್ಲ.',
-      en: 'There is no form on this website and no data collection. The email link opens your own mail app — your message goes straight to the society, to no other server.',
+      kn: 'ಈ ಪುಟದಲ್ಲಿ ಸಂಪರ್ಕ ಫಾರ್ಮ್ ಇಲ್ಲ. ಇಮೇಲ್ ಕೊಂಡಿ ನಿಮ್ಮದೇ ಮೇಲ್ ಅಪ್ಲಿಕೇಶನ್ ತೆರೆಯುತ್ತದೆ — ನಿಮ್ಮ ಸಂದೇಶ ನೇರವಾಗಿ ಸಮಾಜಕ್ಕೆ ಬರುತ್ತದೆ, ಬೇರೆ ಯಾವುದೇ ಸರ್ವರ್‌ಗೆ ಹೋಗುವುದಿಲ್ಲ.',
+      en: 'There is no contact form on this page. The email link opens your own mail app — your message goes straight to the society, to no other server.',
     },
   },
 

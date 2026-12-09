@@ -7,6 +7,13 @@
 # PUSH_KV holds web-push subscriptions for the news-notification feature
 # (docs/push-notifications.md). Its admin secret PUSH_KEY also stays out of
 # this file — `wrangler pages secret put PUSH_KEY --project-name kadali`.
+#
+# COMMENTS_KV stores per-article comments (docs/comments.md). Its admin delete
+# secret COMMENTS_KEY also stays out of this file —
+# `wrangler pages secret put COMMENTS_KEY --project-name kadali`.
+#
+# REACTIONS_KV stores anonymous per-article reaction counts for the ❤️ 👏 🙏
+# buttons. No secret: a count carries nothing personal.
 name = "kadali"
 pages_build_output_dir = "dist"
 compatibility_date = "2025-01-01"
@@ -18,3 +25,11 @@ id = "33e614c671cd42948f9ab75d08bb2393"
 [[kv_namespaces]]
 binding = "PUSH_KV"
 id = "a10e9e60bf824dff8c2c8140d6eb122b"
+
+[[kv_namespaces]]
+binding = "COMMENTS_KV"
+id = "af12d0b0b9e84cdcac64228f5b4db773"
+
+[[kv_namespaces]]
+binding = "REACTIONS_KV"
+id = "d97f6760925f46fbb0573e001d26833d"
