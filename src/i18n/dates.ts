@@ -88,6 +88,26 @@ export function formatIstDateTime(date: Date): Bi {
   };
 }
 
+const EN_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Compact comment stamp, IST: on the same IST day only the clock
+ * ("ರಾತ್ರಿ 10:38" / "10:38 pm"); otherwise the date
+ * ("9 ಡಿಸೆಂಬರ್ 2026" / "9 Dec 2026"). Kannada month names are not abbreviated.
+ */
+export function formatIstCompact(date: Date, now: Date = new Date()): Bi {
+  const sameDay =
+    IST_DAY.format(date) === IST_DAY.format(now) &&
+    IST_MONTH.format(date) === IST_MONTH.format(now) &&
+    IST_YEAR.format(date) === IST_YEAR.format(now);
+  if (sameDay) return istTimeRange(date);
+  const { day, month, year } = istInstant(date);
+  return {
+    kn: `${day} ${month.kn} ${year}`,
+    en: `${day} ${EN_MONTHS_SHORT[Number(IST_MONTH.format(date)) - 1] ?? ''} ${year}`,
+  };
+}
+
 /** "13" — the big day number for date blocks (UTC, date-only fields). */
 export function dayOfMonth(date: Date): string {
   return UTC_DAY.format(date);

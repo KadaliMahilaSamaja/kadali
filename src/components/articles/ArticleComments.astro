@@ -1,11 +1,27 @@
 ---
 /**
- * Lightweight per-article comments.
- * Comments live in Cloudflare KV via /api/comments; the commenter's name is
- * remembered in localStorage (no cookies). The interactive form starts hidden
- * in HTML and is revealed only after GET /api/comments succeeds with fewer
- * than 200 comments, so no-JS, offline PWA, and unbound 503 environments
- * degrade cleanly.
+ * Threaded per-article comments. Replies group under their root comment —
+ * oldest-first inside a thread, newest thread on top — so an answer always
+ * sits under what it answers; a reply to a reply lands in the same thread,
+ * and a deleted parent degrades to the "removed comment" fallback line on
+ * its orphan root. One composer serves both writing and replying: its home
+ * is a slot under the heading, and Reply moves it directly under the thread
+ * being answered (the mode bar renames to "Replying to <name>", Cancel
+ * returns it home), keeping the target on screen. A saved commenter name
+ * collapses the name field into a compact identity row. Comments live in
+ * Cloudflare KV via /api/comments; the commenter's name is remembered in
+ * localStorage (no cookies). The form starts hidden in HTML and is revealed
+ * only after GET /api/comments succeeds with fewer than 200 comments; a slow
+ * load shows a loading line after 350 ms, and any failure (network, non-OK,
+ * bad JSON, 15 s timeout) shows a Try again notice — while no-JS, offline
+ * PWA, and unbound 503 environments degrade cleanly. A reply is a flat
+ * comment carrying `replyTo` (the parent's id only); the parent's name is
+ * resolved from the list at render time. The list order is a browser-only
+ * toggle — newest thread on top by default, oldest-first on request, in
+ * memory only. Every comment carries an anonymous Like: counts arrive on
+ * the GET, this browser's own likes stay in localStorage
+ * (`kadali-comment-likes`), the POST is optimistic with a revert on
+ * failure, and when the server reports no likes, no buttons render.
  */
 import { ui } from '../../i18n/ui';
 
@@ -23,7 +39,7 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
   aria-labelledby="comments-heading"
   class="mt-12 border-t border-ink/10 pt-10"
 >
-  <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
     <h2 id="comments-heading" class="font-display text-2xl font-bold text-leaf">
       <span data-kn lang="kn">{t.commentsHeading.kn}</span>
       <span data-en>{t.commentsHeading.en}</span>
@@ -31,111 +47,252 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
     <span
       data-comments-count
       hidden
-      class="font-ui text-sm font-medium text-stone tabular-nums"
+      class="inline-flex min-w-7 items-center justify-center bg-jasmine px-2 py-0.5 font-ui text-sm font-semibold text-ink tabular-nums"
     ></span>
-  </div>
-
-  <div data-comments-form-wrap hidden class="mt-6">
-    <form
-      data-comments-form
-      novalidate
-      class="border border-ink/15 bg-jasmine/50 p-5 sm:p-6"
+    <div
+      data-comments-sort
+      hidden
+      role="group"
+      aria-labelledby={`comment-sort-label-${uid}`}
+      class="ml-auto inline-flex border border-ink/15 bg-milk"
     >
-      <!-- Visually hidden off-screen honeypot (not type="hidden"; obscure name
-           so password managers leave it empty). -->
-      <div class="sr-only" aria-hidden="true">
-        <label for={`comment-hp-${uid}`}>Code</label>
-        <input
-          id={`comment-hp-${uid}`}
-          name="hp_code"
-          type="text"
-          tabindex="-1"
-          autocomplete="off"
-        />
-      </div>
-
-      <div>
-        <label
-          for={`comment-name-${uid}`}
-          class="block font-ui text-sm font-semibold text-ink"
-        >
-          <span data-kn lang="kn">{t.commentsNameLabel.kn}</span>
-          <span data-en>{t.commentsNameLabel.en}</span>
-        </label>
-        <input
-          id={`comment-name-${uid}`}
-          name="name"
-          type="text"
-          required
-          minlength="2"
-          maxlength="60"
-          autocomplete="name"
-          placeholder={t.commentsNamePlaceholder.kn}
-          data-ph-kn={t.commentsNamePlaceholder.kn}
-          data-ph-en={t.commentsNamePlaceholder.en}
-          class="mt-1.5 block w-full rounded-none border border-ink/20 bg-milk px-3.5 py-2.5 font-ui text-base text-ink placeholder:text-stone focus:border-leaf"
-        />
-      </div>
-
-      <div class="mt-4">
-        <div class="flex items-baseline justify-between gap-3">
-          <label
-            for={`comment-body-${uid}`}
-            class="block font-ui text-sm font-semibold text-ink"
-          >
-            <span data-kn lang="kn">{t.commentsBodyLabel.kn}</span>
-            <span data-en>{t.commentsBodyLabel.en}</span>
-          </label>
-          <span
-            data-comments-charcount
-            class="font-ui text-xs text-stone tabular-nums"
-          >
-            0 / 900
-          </span>
-        </div>
-        <textarea
-          id={`comment-body-${uid}`}
-          name="body"
-          rows="4"
-          required
-          minlength="2"
-          maxlength="900"
-          placeholder={t.commentsBodyPlaceholder.kn}
-          data-ph-kn={t.commentsBodyPlaceholder.kn}
-          data-ph-en={t.commentsBodyPlaceholder.en}
-          class="mt-1.5 block w-full resize-y rounded-none border border-ink/20 bg-milk px-3.5 py-2.5 font-body text-base leading-relaxed text-ink placeholder:text-stone focus:border-leaf"
-        ></textarea>
-      </div>
-
-      <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p class="font-ui text-xs leading-relaxed text-stone">
-          <span data-kn lang="kn">{t.commentsNote.kn}</span>
-          <span data-en>{t.commentsNote.en}</span>
-        </p>
-        <button
-          type="submit"
-          data-comments-submit
-          class="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-none border border-leaf bg-leaf px-5 py-2.5 font-ui text-sm font-semibold text-milk transition-colors duration-200 hover:bg-leaf/90 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <span data-comments-submit-idle>
-            <span data-kn lang="kn">{t.commentsSubmit.kn}</span>
-            <span data-en>{t.commentsSubmit.en}</span>
-          </span>
-          <span data-comments-submit-busy hidden>
-            <span data-kn lang="kn">{t.commentsSubmitting.kn}</span>
-            <span data-en>{t.commentsSubmitting.en}</span>
-          </span>
-        </button>
-      </div>
-
-      <p
-        data-comments-status
-        role="status"
-        aria-live="polite"
-        class="mt-3 font-ui text-sm font-medium empty:hidden"
-      ></p>
-    </form>
+      <span id={`comment-sort-label-${uid}`} class="sr-only">
+        <span data-kn lang="kn">{t.commentsSortLabel.kn}</span>
+        <span data-en>{t.commentsSortLabel.en}</span>
+      </span>
+      <button
+        type="button"
+        data-comments-sort-btn="newest"
+        aria-pressed="true"
+        class="min-h-11 cursor-pointer rounded-none border-0 bg-transparent px-3 font-ui text-sm font-semibold text-stone hover:text-leaf aria-pressed:bg-leaf aria-pressed:text-milk"
+      >
+        <span data-kn lang="kn">{t.commentsSortNewest.kn}</span>
+        <span data-en>{t.commentsSortNewest.en}</span>
+      </button>
+      <button
+        type="button"
+        data-comments-sort-btn="oldest"
+        aria-pressed="false"
+        class="min-h-11 cursor-pointer rounded-none border-0 border-l border-ink/15 bg-transparent px-3 font-ui text-sm font-semibold text-stone hover:text-leaf aria-pressed:bg-leaf aria-pressed:text-milk"
+      >
+        <span data-kn lang="kn">{t.commentsSortOldest.kn}</span>
+        <span data-en>{t.commentsSortOldest.en}</span>
+      </button>
+    </div>
   </div>
+
+  <!-- The composer's home slot: the script parks the form here and moves it
+       under a thread while a reply is being written. -->
+  <div data-comments-composer-home class="mt-6">
+    <div data-comments-form-wrap id={`comment-form-${uid}`} hidden>
+      <form
+        data-comments-form
+        novalidate
+        class="border border-ink/15 bg-jasmine/60 data-hosted:border-x-0 data-hosted:border-b-0"
+      >
+        <!-- Visually hidden off-screen honeypot (not type="hidden"; obscure name
+             so password managers leave it empty). -->
+        <div class="sr-only" aria-hidden="true">
+          <label for={`comment-hp-${uid}`}>Code</label>
+          <input
+            id={`comment-hp-${uid}`}
+            name="hp_code"
+            type="text"
+            tabindex="-1"
+            autocomplete="off"
+          />
+        </div>
+
+        <!-- Mode bar: write vs reply, with the reply Cancel living here. -->
+        <div
+          class="flex min-h-11 items-center justify-between gap-3 border-b border-ink/10 px-4 py-2 sm:px-5"
+        >
+          <h3 class="flex min-w-0 items-center gap-2 font-ui text-sm font-semibold text-ink">
+            <span data-comments-mode-write class="flex min-w-0 items-center gap-2">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+                class="shrink-0"
+              >
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+              </svg>
+              <span data-kn lang="kn">{t.commentsWrite.kn}</span>
+              <span data-en>{t.commentsWrite.en}</span>
+            </span>
+            <span data-comments-mode-reply hidden class="flex min-w-0 items-center gap-2">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+                class="shrink-0"
+              >
+                <polyline points="9 14 4 9 9 4"></polyline>
+                <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
+              </svg>
+              <span class="shrink-0">
+                <span data-kn lang="kn">{t.commentsReplyingTo.kn}</span>
+                <span data-en>{t.commentsReplyingTo.en}</span>
+              </span>
+              <span data-comments-replying-name class="truncate font-semibold text-leaf"></span>
+            </span>
+          </h3>
+          <button
+            type="button"
+            data-comments-reply-cancel
+            hidden
+            class="-my-2 min-h-11 shrink-0 cursor-pointer rounded-none border border-ink/20 bg-milk px-3 font-ui text-sm font-semibold text-ink hover:border-leaf hover:text-leaf"
+          >
+            <span data-kn lang="kn">{t.commentsReplyCancel.kn}</span>
+            <span data-en>{t.commentsReplyCancel.en}</span>
+          </button>
+        </div>
+
+        <div class="p-4 sm:p-5">
+          <!-- Compact identity row: replaces the name field once a name is
+               saved; Change reveals the field again (pre-filled). -->
+          <p data-comments-identity hidden class="flex items-center gap-3">
+            <span
+              data-comments-identity-tile
+              class="kadali-comment-tile size-10 bg-milk border border-ink/15 text-lg"
+              aria-hidden="true"
+            ></span>
+            <span
+              data-comments-identity-name
+              class="min-w-0 truncate font-ui text-base font-semibold text-ink"
+            ></span>
+            <button
+              type="button"
+              data-comments-identity-change
+              class="ml-auto min-h-11 shrink-0 cursor-pointer rounded-none border-0 bg-transparent px-3 font-ui text-sm font-semibold text-ink underline-offset-4 hover:text-leaf hover:underline"
+            >
+              <span data-kn lang="kn">{t.commentsChangeName.kn}</span>
+              <span data-en>{t.commentsChangeName.en}</span>
+            </button>
+          </p>
+
+          <div data-comments-name-field>
+            <label
+              for={`comment-name-${uid}`}
+              class="block font-ui text-sm font-semibold text-ink"
+            >
+              <span data-kn lang="kn">{t.commentsNameLabel.kn}</span>
+              <span data-en>{t.commentsNameLabel.en}</span>
+            </label>
+            <input
+              id={`comment-name-${uid}`}
+              name="name"
+              type="text"
+              required
+              minlength="2"
+              maxlength="60"
+              autocomplete="name"
+              placeholder={t.commentsNamePlaceholder.kn}
+              data-ph-kn={t.commentsNamePlaceholder.kn}
+              data-ph-en={t.commentsNamePlaceholder.en}
+              class="mt-1.5 block w-full rounded-none border border-ink/20 bg-milk px-3.5 py-2.5 font-ui text-base text-ink placeholder:text-stone focus:border-leaf"
+            />
+          </div>
+
+          <div class="mt-4">
+            <div class="flex items-baseline justify-between gap-3">
+              <label
+                for={`comment-body-${uid}`}
+                class="block font-ui text-sm font-semibold text-ink"
+              >
+                <span data-kn lang="kn">{t.commentsBodyLabel.kn}</span>
+                <span data-en>{t.commentsBodyLabel.en}</span>
+              </label>
+              <!-- Counter stays hidden until the field is nearly full. -->
+              <span
+                data-comments-charcount
+                hidden
+                class="font-ui text-xs text-stone tabular-nums"
+              ></span>
+            </div>
+            <textarea
+              id={`comment-body-${uid}`}
+              name="body"
+              rows="3"
+              required
+              minlength="2"
+              maxlength="900"
+              placeholder={t.commentsBodyPlaceholder.kn}
+              data-ph-kn={t.commentsBodyPlaceholder.kn}
+              data-ph-en={t.commentsBodyPlaceholder.en}
+              class="mt-2 block w-full min-h-24 max-h-[22rem] resize-none overflow-y-auto rounded-none border border-ink/20 bg-milk px-3.5 py-2.5 font-body text-base leading-relaxed text-ink placeholder:text-stone focus:border-leaf"
+            ></textarea>
+          </div>
+
+          <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p class="min-w-0 font-ui text-sm leading-relaxed text-stone">
+              <span data-kn lang="kn">{t.commentsNote.kn}</span>
+              <span data-en>{t.commentsNote.en}</span>
+              {' '}
+              <a href="/privacy" class="underline underline-offset-4 hover:text-leaf">
+                <span data-kn lang="kn">{t.commentsPrivacy.kn}</span>
+                <span data-en>{t.commentsPrivacy.en}</span>
+              </a>
+            </p>
+            <div class="flex w-full shrink-0 items-center justify-end gap-3 sm:w-auto">
+              <span data-comments-shortcut class="hidden shrink-0 font-ui text-xs text-stone sm:inline">
+                <span data-kn lang="kn">{t.commentsShortcut.kn}</span>
+                <span data-en>{t.commentsShortcut.en}</span>
+              </span>
+              <button
+                type="submit"
+                data-comments-submit
+                class="inline-flex w-full min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-none border border-leaf bg-leaf px-5 py-2.5 font-ui text-sm font-semibold text-milk transition-colors duration-200 hover:bg-leaf/90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+              >
+                <span data-comments-submit-idle>
+                  <span data-comments-submit-write>
+                    <span data-kn lang="kn">{t.commentsSubmit.kn}</span>
+                    <span data-en>{t.commentsSubmit.en}</span>
+                  </span>
+                  <span data-comments-submit-reply hidden>
+                    <span data-kn lang="kn">{t.commentsPostReply.kn}</span>
+                    <span data-en>{t.commentsPostReply.en}</span>
+                  </span>
+                </span>
+                <span data-comments-submit-busy hidden>
+                  <span data-kn lang="kn">{t.commentsSubmitting.kn}</span>
+                  <span data-en>{t.commentsSubmitting.en}</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <p
+            data-comments-status
+            id={`comment-status-${uid}`}
+            role="status"
+            aria-live="polite"
+            class="mt-3 font-ui text-sm font-medium empty:hidden"
+          ></p>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <p data-comments-loading hidden role="status" class="mt-6 font-ui text-sm text-stone">
+    <span data-kn lang="kn">{t.commentsLoading.kn}</span>
+    <span data-en>{t.commentsLoading.en}</span>
+  </p>
 
   <p
     data-comments-closed
@@ -153,6 +310,14 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
   >
     <span data-kn lang="kn">{t.commentsUnavailable.kn}</span>
     <span data-en>{t.commentsUnavailable.en}</span>
+    <button
+      type="button"
+      data-comments-retry
+      class="mt-3 block min-h-11 w-full cursor-pointer rounded-none border border-ink/20 bg-milk px-4 font-ui text-sm font-semibold text-ink hover:border-leaf hover:text-leaf sm:w-auto"
+    >
+      <span data-kn lang="kn">{t.commentsRetry.kn}</span>
+      <span data-en>{t.commentsRetry.en}</span>
+    </button>
   </p>
 
   <noscript>
@@ -174,25 +339,98 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
   <ol data-comments-list class="mt-6 space-y-4"></ol>
 </section>
 
+<style is:global>
+  /* Script-built comment nodes carry no Astro scope attribute, so the two
+     classes the script puts on them live here. `.kadali-comment-tile` is
+     the square initials avatar shared with the identity row, layered under
+     Tailwind utilities so the composer's tile can restyle itself;
+     `.kadali-comment-new` marks a freshly posted comment (entrance uses
+     transform/opacity only, and the turmeric edge is a static style, no
+     motion). */
+  @layer components {
+    .kadali-comment-tile {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      overflow: hidden;
+      user-select: none;
+      border-radius: 0;
+      background-color: var(--color-jasmine);
+      color: var(--color-ink);
+      font-family: var(--font-ui);
+      font-weight: 600;
+    }
+  }
+  .kadali-comment-new {
+    box-shadow: inset 3px 0 0 0 var(--color-turmeric);
+    animation: kadali-comment-arrive 350ms ease-out 1;
+  }
+  @keyframes kadali-comment-arrive {
+    from {
+      opacity: 0.4;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kadali-comment-new {
+      animation: none;
+    }
+  }
+</style>
+
 <script>
   import { ui, type Bi } from '../../i18n/ui';
-  import { formatIstDateTime } from '../../i18n/dates';
-  import { COMMENTER_NAME_KEY } from '../../i18n/client';
+  import { formatIstCompact, formatIstDateTime } from '../../i18n/dates';
+  import { COMMENTER_NAME_KEY, activeLocale } from '../../i18n/client';
 
   interface CommentItem {
     id: string;
     name: string;
     body: string;
     at: string;
+    replyTo?: string;
   }
+
+  /** One comment thread: a root comment plus its replies, stored order. */
+  interface Thread {
+    root: CommentItem;
+    replies: CommentItem[];
+  }
+
+  /** Comment order in the list — a browser-only, in-memory toggle. */
+  type SortMode = 'newest' | 'oldest';
 
   const MAX_COMMENTS = 200;
   const NAME_MIN = 2;
   const NAME_MAX = 60;
   const BODY_MIN = 2;
   const BODY_MAX = 900;
+  /* The counter stays out of the way until the field is nearly full. */
+  const COUNTER_FROM = 800;
+  /* 350 ms before the loading line appears; 15 s before the GET gives up. */
+  const LOAD_DELAY_MS = 350;
+  const FETCH_TIMEOUT_MS = 15000;
+  /* 22rem — matches the textarea's max-h; the auto-grow cap. */
+  const FORM_MAX_PX = 352;
   const KANNADA_RE = /[\u0C80-\u0CFF]/;
+  /* Only well-formed ids become element ids / #anchors (they are also the
+   * only ids the Worker hands out — this is defence in depth). */
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const { articles: t } = ui;
+
+  /* Constant icon markup — the only innerHTML this script ever writes, never
+   * user data. */
+  const ICON_REPLY =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>';
+  const ICON_HEART =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
+  const ICON_HEART_FILLED =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
 
   function makeBiSpans(text: Bi): [HTMLSpanElement, HTMLSpanElement] {
     const kn = document.createElement('span');
@@ -223,6 +461,40 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
     }
   }
 
+  /* Which comments this browser has liked: { [slug]: [commentId, …] } in
+   * localStorage only (no cookies); malformed data is ignored. */
+  const LIKES_KEY = 'kadali-comment-likes';
+
+  function readLiked(slug: string): Set<string> {
+    try {
+      const all: unknown = JSON.parse(localStorage.getItem(LIKES_KEY) ?? '{}');
+      const list =
+        all && typeof all === 'object' && !Array.isArray(all)
+          ? (all as Record<string, unknown>)[slug]
+          : null;
+      if (Array.isArray(list)) {
+        return new Set(list.filter((x): x is string => typeof x === 'string'));
+      }
+    } catch {
+      /* malformed blob or storage disabled */
+    }
+    return new Set();
+  }
+
+  function writeLiked(slug: string, set: Set<string>): void {
+    try {
+      const raw: unknown = JSON.parse(localStorage.getItem(LIKES_KEY) ?? '{}');
+      const all =
+        raw && typeof raw === 'object' && !Array.isArray(raw)
+          ? (raw as Record<string, string[]>)
+          : {};
+      all[slug] = [...set];
+      localStorage.setItem(LIKES_KEY, JSON.stringify(all));
+    } catch {
+      /* storage disabled / private mode */
+    }
+  }
+
   function mapError(code: unknown): Bi {
     switch (code) {
       case 'links-not-allowed':
@@ -235,41 +507,267 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
         return t.commentsErrName;
       case 'bad-body':
         return t.commentsErrBody;
+      case 'bad-reply-to':
+        return t.commentsErrReplyGone;
       default:
         return t.commentsErrGeneric;
     }
   }
 
-  function buildCommentItem(comment: CommentItem): HTMLLIElement {
-    const li = document.createElement('li');
-    li.className = 'border border-ink/15 bg-milk p-5';
+  function prefersReducedMotion(): boolean {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
 
-    const header = document.createElement('div');
-    header.className = 'flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1';
+  /** First grapheme of a name — Segmenter where available, code point otherwise. */
+  function firstGrapheme(name: string): string {
+    const Segmenter = (
+      Intl as unknown as {
+        Segmenter?: new (
+          locale?: string,
+          options?: { granularity?: 'grapheme' | 'word' | 'sentence' },
+        ) => { segment: (input: string) => Iterable<{ segment: string }> };
+      }
+    ).Segmenter;
+    if (Segmenter) {
+      for (const part of new Segmenter('kn', { granularity: 'grapheme' }).segment(name)) {
+        return part.segment;
+      }
+      return '';
+    }
+    return Array.from(name)[0] ?? '';
+  }
 
+  /** The tile initial: first grapheme, trimmed; upper-cased only for basic Latin. */
+  function initialOf(name: string): string {
+    const first = firstGrapheme(name).trim();
+    if (!first) return '';
+    return /^[a-z]$/.test(first) ? first.toUpperCase() : first;
+  }
+
+  /** Square initials tile (decorative — the name always follows as text). */
+  function buildTile(name: string, sizeCls: string): HTMLSpanElement {
+    const tile = document.createElement('span');
+    tile.className = `kadali-comment-tile ${sizeCls}`;
+    tile.setAttribute('aria-hidden', 'true');
+    if (KANNADA_RE.test(name)) tile.lang = 'kn';
+    tile.textContent = initialOf(name);
+    return tile;
+  }
+
+  function buildName(name: string, cls: string): HTMLParagraphElement {
     const nameEl = document.createElement('p');
-    nameEl.className = 'font-display text-base font-bold text-ink';
-    if (KANNADA_RE.test(comment.name)) nameEl.lang = 'kn';
-    nameEl.textContent = comment.name;
-    header.appendChild(nameEl);
+    nameEl.className = cls;
+    if (KANNADA_RE.test(name)) nameEl.lang = 'kn';
+    nameEl.textContent = name;
+    return nameEl;
+  }
 
+  function buildBody(text: string, cls: string): HTMLParagraphElement {
+    const bodyEl = document.createElement('p');
+    bodyEl.className = cls;
+    if (KANNADA_RE.test(text)) bodyEl.lang = 'kn';
+    bodyEl.textContent = text;
+    return bodyEl;
+  }
+
+  /** Compact stamp under a name; the full date-time rides on title for hover. */
+  function buildTime(comment: CommentItem, cls: string): HTMLTimeElement | null {
     const parsed = new Date(comment.at);
-    if (!Number.isNaN(parsed.getTime())) {
-      const timeEl = document.createElement('time');
-      timeEl.dateTime = comment.at;
-      timeEl.className = 'font-ui text-xs text-stone';
-      const [kn, en] = makeBiSpans(formatIstDateTime(parsed));
-      timeEl.append(kn, en);
-      header.appendChild(timeEl);
+    if (Number.isNaN(parsed.getTime())) return null;
+    const timeEl = document.createElement('time');
+    timeEl.dateTime = comment.at;
+    timeEl.className = cls;
+    timeEl.title = formatIstDateTime(parsed)[activeLocale()];
+    timeEl.append(...makeBiSpans(formatIstCompact(parsed)));
+    return timeEl;
+  }
+
+  /**
+   * Group the flat stored list (oldest-first) into threads. `rootOf` walks up
+   * `replyTo` links with a seen-set, so an orphan (deleted parent) roots at
+   * itself and a malformed cycle can never loop — every cycle member becomes
+   * its own root. Threads render newest-first, replies keep stored order.
+   */
+  function groupThreads(comments: CommentItem[]): Thread[] {
+    const byId = new Map(comments.map((c) => [c.id, c]));
+    const rootMemo = new Map<string, CommentItem>();
+    const rootOf = (c: CommentItem): CommentItem => {
+      const memo = rootMemo.get(c.id);
+      if (memo) return memo;
+      let current = c;
+      const seen = new Set<string>();
+      while (current.replyTo) {
+        const parent = byId.get(current.replyTo);
+        if (!parent || seen.has(parent.id)) break;
+        seen.add(parent.id);
+        current = parent;
+      }
+      rootMemo.set(c.id, current);
+      return current;
+    };
+
+    const roots: CommentItem[] = [];
+    const repliesByRoot = new Map<string, CommentItem[]>();
+    for (const c of comments) {
+      const root = rootOf(c);
+      if (root === c) {
+        roots.push(c);
+        repliesByRoot.set(c.id, []);
+      }
+    }
+    for (const c of comments) {
+      const root = rootOf(c);
+      if (root !== c) repliesByRoot.get(root.id)?.push(c);
+    }
+    return roots.reverse().map((root) => ({ root, replies: repliesByRoot.get(root.id) ?? [] }));
+  }
+
+  /** One thread `<li>`: opening comment, its replies, and Like/Reply actions. */
+  function buildThread(
+    thread: Thread,
+    byId: Map<string, CommentItem>,
+    allowReply: boolean,
+    formWrapId: string,
+    onReply: (threadLi: HTMLLIElement, root: CommentItem, btn: HTMLButtonElement) => void,
+    likeCtx: {
+      /** Builds the Like button for a comment, or null when unsupported. */
+      buildLike: ((id: string, alignCls: string) => HTMLButtonElement) | null;
+    },
+  ): HTMLLIElement {
+    const li = document.createElement('li');
+    li.className = 'border border-ink/10 bg-milk';
+    li.dataset.thread = '';
+    li.tabIndex = -1;
+    if (UUID_RE.test(thread.root.id)) li.id = `comment-${thread.root.id}`;
+    li.dataset.commentId = thread.root.id;
+
+    /* ——— opening comment ——— */
+    const opening = document.createElement('div');
+    opening.className = 'p-4 sm:p-5';
+    opening.dataset.commentBodyWrap = '';
+
+    const header = document.createElement('header');
+    header.className = 'flex items-center gap-3';
+    header.appendChild(buildTile(thread.root.name, 'size-10 text-lg'));
+    const who = document.createElement('div');
+    who.className = 'min-w-0';
+    who.appendChild(
+      buildName(
+        thread.root.name,
+        'font-ui text-base font-semibold leading-snug text-ink break-words',
+      ),
+    );
+    const timeEl = buildTime(thread.root, 'mt-0.5 block font-ui text-xs text-stone');
+    if (timeEl) who.appendChild(timeEl);
+    header.appendChild(who);
+    opening.appendChild(header);
+
+    // A root whose own parent was deleted keeps the "removed comment" line.
+    if (thread.root.replyTo && !byId.has(thread.root.replyTo)) {
+      const gone = document.createElement('p');
+      gone.className = 'mt-2.5 font-ui text-xs text-stone';
+      gone.append('↳ ', ...makeBiSpans(t.commentsReplyToGone));
+      opening.appendChild(gone);
     }
 
-    const bodyEl = document.createElement('p');
-    bodyEl.className =
-      'mt-2.5 font-body text-base leading-relaxed text-ink whitespace-pre-line break-words';
-    if (KANNADA_RE.test(comment.body)) bodyEl.lang = 'kn';
-    bodyEl.textContent = comment.body;
+    opening.appendChild(
+      buildBody(
+        thread.root.body,
+        'mt-3 font-body text-base leading-relaxed text-ink whitespace-pre-line break-words',
+      ),
+    );
+    li.appendChild(opening);
 
-    li.append(header, bodyEl);
+    /* ——— replies, oldest-first under a shared left rule ——— */
+    if (thread.replies.length > 0) {
+      const repliesWrap = document.createElement('div');
+      repliesWrap.className = 'mx-4 mb-4 border-l-2 border-ink/20 pl-3.5 sm:mx-5 sm:mb-5 sm:pl-4';
+      repliesWrap.dataset.replies = '';
+
+      const locale = activeLocale();
+      const n = thread.replies.length;
+      const ul = document.createElement('ul');
+      ul.className = 'list-none p-0';
+      ul.setAttribute(
+        'aria-label',
+        `${n} ${n === 1 ? t.commentsReplySingular[locale] : t.commentsReplyPlural[locale]}`,
+      );
+      if (locale === 'kn') ul.lang = 'kn';
+
+      for (const reply of thread.replies) {
+        const replyLi = document.createElement('li');
+        replyLi.className = 'border-t border-ink/10 py-3 first:border-t-0 first:pt-0';
+        replyLi.tabIndex = -1;
+        if (UUID_RE.test(reply.id)) replyLi.id = `comment-${reply.id}`;
+        replyLi.dataset.commentId = reply.id;
+
+        const replyHeader = document.createElement('header');
+        replyHeader.className = 'flex flex-wrap items-center gap-x-2 gap-y-1';
+        replyHeader.appendChild(buildTile(reply.name, 'size-6 text-xs'));
+        replyHeader.appendChild(buildName(reply.name, 'font-ui text-sm font-semibold text-ink break-words'));
+        const replyTime = buildTime(reply, 'font-ui text-xs text-stone');
+        if (replyTime) replyHeader.appendChild(replyTime);
+
+        replyLi.append(
+          replyHeader,
+          buildBody(
+            reply.body,
+            'mt-1.5 font-body text-base leading-relaxed text-ink whitespace-pre-line break-words',
+          ),
+        );
+        // Replies carry their own Like row; -ml-2 pulls the heart to the
+        // reply text's left edge.
+        const replyLike = likeCtx.buildLike ? likeCtx.buildLike(reply.id, '-ml-2') : null;
+        if (replyLike) {
+          const likeRow = document.createElement('div');
+          likeRow.className = 'mt-1 flex items-center';
+          likeRow.appendChild(replyLike);
+          replyLi.appendChild(likeRow);
+        }
+        ul.appendChild(replyLi);
+      }
+      repliesWrap.appendChild(ul);
+      li.appendChild(repliesWrap);
+    }
+
+    /* ——— thread actions: an anonymous Like (when supported) and the Reply
+       that moves the composer here. The row's first element carries the
+       -ml-3 alignment, so Reply still lines up with the panel text when
+       there are no like buttons. ——— */
+    const likeBtn = likeCtx.buildLike ? likeCtx.buildLike(thread.root.id, '-ml-3') : null;
+    if (likeBtn || allowReply) {
+      const actions = document.createElement('div');
+      actions.className = 'flex flex-wrap items-center gap-x-1 gap-y-1 px-4 pb-3 sm:px-5 sm:pb-4';
+      actions.dataset.threadActions = '';
+      if (likeBtn) actions.appendChild(likeBtn);
+
+      if (allowReply) {
+        const replyBtn = document.createElement('button');
+        replyBtn.type = 'button';
+        replyBtn.dataset.commentReply = '';
+        replyBtn.setAttribute('aria-expanded', 'false');
+        replyBtn.setAttribute('aria-controls', formWrapId);
+        // The aria-label names the author so screen-reader users hear which
+        // comment they would answer (captured at render time).
+        replyBtn.setAttribute(
+          'aria-label',
+          `${t.commentsReplyToAria[activeLocale()]} ${thread.root.name}`,
+        );
+        replyBtn.className =
+          'inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-none border-0 bg-transparent px-3 font-ui text-sm font-semibold text-ink underline-offset-4 hover:text-leaf hover:underline';
+        if (!likeBtn) replyBtn.classList.add('-ml-3');
+        const icon = document.createElement('span');
+        icon.className = 'shrink-0';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.innerHTML = ICON_REPLY;
+        replyBtn.append(icon, ...makeBiSpans(t.commentsReply));
+        replyBtn.addEventListener('click', () => onReply(li, thread.root, replyBtn));
+        actions.appendChild(replyBtn);
+      }
+
+      li.appendChild(actions);
+    }
+
     return li;
   }
 
@@ -278,36 +776,72 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
     if (!slug) continue;
 
     const countEl = root.querySelector<HTMLElement>('[data-comments-count]');
+    const composerHome = root.querySelector<HTMLElement>('[data-comments-composer-home]');
     const formWrap = root.querySelector<HTMLElement>('[data-comments-form-wrap]');
     const form = root.querySelector<HTMLFormElement>('[data-comments-form]');
     const closedEl = root.querySelector<HTMLElement>('[data-comments-closed]');
     const unavailableEl = root.querySelector<HTMLElement>('[data-comments-unavailable]');
     const emptyEl = root.querySelector<HTMLElement>('[data-comments-empty]');
+    const loadingEl = root.querySelector<HTMLElement>('[data-comments-loading]');
     const listEl = root.querySelector<HTMLOListElement>('[data-comments-list]');
     const statusEl = root.querySelector<HTMLElement>('[data-comments-status]');
     const charCountEl = root.querySelector<HTMLElement>('[data-comments-charcount]');
     const submitBtn = root.querySelector<HTMLButtonElement>('[data-comments-submit]');
     const submitIdle = root.querySelector<HTMLElement>('[data-comments-submit-idle]');
     const submitBusy = root.querySelector<HTMLElement>('[data-comments-submit-busy]');
+    const submitWrite = root.querySelector<HTMLElement>('[data-comments-submit-write]');
+    const submitReply = root.querySelector<HTMLElement>('[data-comments-submit-reply]');
+    const modeWrite = root.querySelector<HTMLElement>('[data-comments-mode-write]');
+    const modeReply = root.querySelector<HTMLElement>('[data-comments-mode-reply]');
+    const replyingNameEl = root.querySelector<HTMLElement>('[data-comments-replying-name]');
+    const replyCancelBtn = root.querySelector<HTMLButtonElement>('[data-comments-reply-cancel]');
+    const identityEl = root.querySelector<HTMLElement>('[data-comments-identity]');
+    const identityTileEl = root.querySelector<HTMLElement>('[data-comments-identity-tile]');
+    const identityNameEl = root.querySelector<HTMLElement>('[data-comments-identity-name]');
+    const identityChangeBtn = root.querySelector<HTMLButtonElement>('[data-comments-identity-change]');
+    const nameFieldEl = root.querySelector<HTMLElement>('[data-comments-name-field]');
+    const retryBtn = root.querySelector<HTMLButtonElement>('[data-comments-retry]');
+    const sortEl = root.querySelector<HTMLElement>('[data-comments-sort]');
+    const sortBtns = root.querySelectorAll<HTMLButtonElement>('[data-comments-sort-btn]');
 
     const nameInput = form?.elements.namedItem('name') as HTMLInputElement | null;
     const bodyInput = form?.elements.namedItem('body') as HTMLTextAreaElement | null;
     const hpInput = form?.elements.namedItem('hp_code') as HTMLInputElement | null;
 
-    if (!formWrap || !form || !listEl || !nameInput || !bodyInput || !submitBtn) continue;
+    if (!composerHome || !formWrap || !form || !listEl || !nameInput || !bodyInput || !submitBtn) continue;
 
-    const savedName = readSavedName();
-    if (savedName && !nameInput.value) {
-      nameInput.value = savedName;
-    }
+    /* The comment being answered, the Reply button that opened the composer
+     * (focus returns there on Cancel), and the last loaded list (kept for the
+     * language-toggle re-render). All kept in memory only: replyTo never
+     * enters the comment text. */
+    let replyTarget: { id: string; name: string } | null = null;
+    let originBtn: HTMLButtonElement | null = null;
+    let lastComments: CommentItem[] | null = null;
+    /* Comment order (in memory only) and like state: the server's counts,
+     * whether the server reported likes at all, this browser's likes, and
+     * ids with a like request in flight. */
+    let sortMode: SortMode = 'newest';
+    let likes: Record<string, number> = {};
+    let likesSupported = false;
+    const likedIds = readLiked(slug);
+    const liking = new Set<string>();
 
-    const updateCharCount = () => {
-      if (!charCountEl) return;
-      const len = bodyInput.value.length;
-      charCountEl.textContent = `${len} / ${BODY_MAX}`;
+    /* Sort toggle: aria-pressed mirrors the mode; a switch re-renders the
+     * loaded list without touching inputs, status, or focus. */
+    const applySortMode = (mode: SortMode) => {
+      sortMode = mode;
+      for (const btn of sortBtns) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.commentsSortBtn === mode));
+      }
     };
-    updateCharCount();
-    bodyInput.addEventListener('input', updateCharCount);
+    for (const btn of sortBtns) {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.commentsSortBtn as SortMode | undefined;
+        if (!mode || mode === sortMode) return;
+        applySortMode(mode);
+        if (lastComments) render(lastComments, null, true);
+      });
+    }
 
     const setStatus = (msg: Bi | null, tone: 'ok' | 'error' = 'ok') => {
       if (!statusEl) return;
@@ -327,15 +861,86 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
       if (submitBusy) submitBusy.hidden = !busy;
     };
 
-    const render = (comments: CommentItem[]) => {
+    /** Write vs reply: mode bar text, Cancel, and the submit label. */
+    const showReplyMode = (replying: boolean) => {
+      if (modeWrite) modeWrite.hidden = replying;
+      if (modeReply) modeReply.hidden = !replying;
+      if (replyCancelBtn) replyCancelBtn.hidden = !replying;
+      if (submitWrite) submitWrite.hidden = replying;
+      if (submitReply) submitReply.hidden = !replying;
+    };
+
+    /** Return the composer to its home slot in write mode. */
+    const parkComposer = () => {
+      replyTarget = null;
+      showReplyMode(false);
+      for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-comment-reply]')) {
+        btn.setAttribute('aria-expanded', 'false');
+      }
+      delete form.dataset.hosted;
+      composerHome.appendChild(formWrap);
+    };
+
+    const startReply = (threadLi: HTMLLIElement, rootComment: CommentItem, btn: HTMLButtonElement) => {
+      // Reply on the thread that already hosts the composer: focus only.
+      if (replyTarget?.id === rootComment.id && formWrap.parentElement === threadLi) {
+        bodyInput.focus();
+        return;
+      }
+      replyTarget = { id: rootComment.id, name: rootComment.name };
+      originBtn = btn;
+      // A stale validation error must not follow the composer into a thread.
+      setStatus(null);
+      if (replyingNameEl) {
+        replyingNameEl.textContent = rootComment.name;
+        if (KANNADA_RE.test(rootComment.name)) replyingNameEl.lang = 'kn';
+        else replyingNameEl.removeAttribute('lang');
+      }
+      for (const other of root.querySelectorAll<HTMLButtonElement>('[data-comment-reply]')) {
+        other.setAttribute('aria-expanded', 'false');
+      }
+      btn.setAttribute('aria-expanded', 'true');
+      showReplyMode(true);
+      // Insert the composer inside the thread, just above its Reply row.
+      // Hosted, it drops its own left/right/bottom edges: the thread panel
+      // already draws them.
+      form.dataset.hosted = '';
+      const actionsEl = threadLi.querySelector<HTMLElement>('[data-thread-actions]');
+      if (actionsEl) actionsEl.before(formWrap);
+      else threadLi.appendChild(formWrap);
+      bodyInput.focus();
+      formWrap.scrollIntoView({
+        block: 'center',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    };
+
+    const cancelReply = () => {
+      const btn = originBtn;
+      parkComposer();
+      setStatus(null);
+      // Focus returns to the control that opened the composer, if it survived.
+      btn?.focus({ preventScroll: true });
+    };
+
+    const render = (comments: CommentItem[], focusId?: string | null, preserveReply = false) => {
+      lastComments = comments;
+      // Park first: replaceChildren would otherwise delete a hosted composer.
+      // A language toggle preserves a reply in progress: remember the target,
+      // rebuild, then quietly re-host (no focus, no scroll — the reader is
+      // mid-sentence, not starting over). Posting and cancelling keep the
+      // default and park.
+      const preserved = preserveReply ? replyTarget : null;
+      parkComposer();
+
       if (countEl) {
         const n = comments.length;
-        const label: Bi = {
-          kn: `${n} ${n === 1 ? t.commentsCountSingular.kn : t.commentsCountPlural.kn}`,
-          en: `${n} ${n === 1 ? t.commentsCountSingular.en : t.commentsCountPlural.en}`,
-        };
-        const [kn, en] = makeBiSpans(label);
-        countEl.replaceChildren(kn, en);
+        const locale = activeLocale();
+        countEl.textContent = String(n);
+        countEl.setAttribute(
+          'aria-label',
+          `${n} ${n === 1 ? t.commentsCountSingular[locale] : t.commentsCountPlural[locale]}`,
+        );
         countEl.hidden = false;
       }
 
@@ -345,35 +950,333 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
       if (unavailableEl) unavailableEl.hidden = true;
       if (emptyEl) emptyEl.hidden = comments.length > 0;
 
+      const byId = new Map(comments.map((c) => [c.id, c]));
+      const threads = groupThreads(comments);
+      // groupThreads hands back newest-first; oldest mode flips the thread
+      // order only — replies inside a thread always stay oldest-first.
+      if (sortMode === 'oldest') threads.reverse();
+      if (sortEl) sortEl.hidden = threads.length < 2;
       const frag = document.createDocumentFragment();
-      // Render newest-first so newly submitted comments appear immediately at top.
-      for (let i = comments.length - 1; i >= 0; i -= 1) {
-        frag.appendChild(buildCommentItem(comments[i]));
+      for (const thread of threads) {
+        frag.appendChild(
+          buildThread(thread, byId, !closed, formWrap.id, startReply, {
+            buildLike: likesSupported ? buildLikeButton : null,
+          }),
+        );
       }
       listEl.replaceChildren(frag);
+
+      if (preserved) {
+        const threadLi = listEl.querySelector<HTMLElement>(
+          `[data-thread][data-comment-id="${CSS.escape(preserved.id)}"]`,
+        );
+        // Only a thread that still offers Reply (so it has an actions row)
+        // can host the composer; otherwise the composer stays parked home.
+        const actionsEl = threadLi?.querySelector<HTMLElement>('[data-thread-actions]');
+        const threadBtn = threadLi?.querySelector<HTMLButtonElement>('[data-comment-reply]');
+        if (threadLi && actionsEl && threadBtn) {
+          replyTarget = preserved;
+          originBtn = threadBtn;
+          threadBtn.setAttribute('aria-expanded', 'true');
+          showReplyMode(true);
+          form.dataset.hosted = '';
+          actionsEl.before(formWrap);
+        }
+      }
+
+      if (focusId) {
+        const fresh = listEl.querySelector<HTMLElement>(
+          `[data-comment-id="${CSS.escape(focusId)}"]`,
+        );
+        if (fresh) {
+          fresh.classList.add('kadali-comment-new');
+          fresh.focus({ preventScroll: true });
+          fresh.scrollIntoView({
+            block: 'center',
+            behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+          });
+        }
+      }
     };
 
-    fetch(`/api/comments?slug=${encodeURIComponent(slug)}`)
-      .then(async (res) => {
-        if (res.status === 503) {
-          // COMMENTS_KV not configured: stay cleanly hidden.
-          root.hidden = true;
-          return;
-        }
-        if (!res.ok) {
-          if (unavailableEl) unavailableEl.hidden = false;
-          return;
-        }
-        const data = await res.json();
-        if (data?.ok && Array.isArray(data.comments)) {
-          render(data.comments as CommentItem[]);
-        } else if (unavailableEl) {
-          unavailableEl.hidden = false;
-        }
+    /** Compact saved-name row vs. the full name field (also on language toggle). */
+    const refreshIdentity = () => {
+      if (identityChangeBtn) {
+        identityChangeBtn.setAttribute('aria-label', t.commentsChangeNameAria[activeLocale()]);
+      }
+      const saved = readSavedName();
+      if (!saved) {
+        if (identityEl) identityEl.hidden = true;
+        if (nameFieldEl) nameFieldEl.hidden = false;
+        return;
+      }
+      nameInput.value = saved;
+      if (identityEl) identityEl.hidden = false;
+      if (nameFieldEl) nameFieldEl.hidden = true;
+      if (identityTileEl) {
+        identityTileEl.textContent = initialOf(saved);
+        if (KANNADA_RE.test(saved)) identityTileEl.lang = 'kn';
+        else identityTileEl.removeAttribute('lang');
+      }
+      if (identityNameEl) {
+        identityNameEl.textContent = saved;
+        if (KANNADA_RE.test(saved)) identityNameEl.lang = 'kn';
+        else identityNameEl.removeAttribute('lang');
+      }
+    };
+
+    const markFieldError = (el: HTMLInputElement | HTMLTextAreaElement) => {
+      el.setAttribute('aria-invalid', 'true');
+      el.classList.add('border-sindoor');
+      if (statusEl?.id) el.setAttribute('aria-describedby', statusEl.id);
+    };
+
+    const clearFieldError = (el: HTMLInputElement | HTMLTextAreaElement) => {
+      el.removeAttribute('aria-invalid');
+      el.classList.remove('border-sindoor');
+    };
+
+    const updateCharCount = () => {
+      if (!charCountEl) return;
+      const len = bodyInput.value.length;
+      if (len < COUNTER_FROM) {
+        charCountEl.hidden = true;
+        return;
+      }
+      charCountEl.hidden = false;
+      charCountEl.textContent = `${len} / ${BODY_MAX}`;
+      if (len >= BODY_MAX) {
+        charCountEl.classList.add('font-semibold', 'text-sindoor');
+        charCountEl.classList.remove('text-stone');
+      } else {
+        charCountEl.classList.remove('font-semibold', 'text-sindoor');
+        charCountEl.classList.add('text-stone');
+      }
+    };
+
+    /* Auto-grow: grow with the text, capped at the 22rem max height. */
+    const autoGrow = () => {
+      bodyInput.style.height = 'auto';
+      bodyInput.style.height = `${Math.min(bodyInput.scrollHeight, FORM_MAX_PX)}px`;
+    };
+
+    /* ——— likes: the server's anonymous count plus this browser's own likes ——— */
+
+    /** Sync one like button: heart, pressed state, count, and aria-label. */
+    const refreshLikeButton = (btn: HTMLButtonElement) => {
+      const id = btn.dataset.likeId;
+      if (!id) return;
+      const locale = activeLocale();
+      const n = likes[id] ?? 0;
+      const liked = likedIds.has(id);
+      btn.setAttribute('aria-pressed', String(liked));
+      const iconSlot = btn.querySelector<HTMLElement>('[data-like-icon]');
+      if (iconSlot) iconSlot.innerHTML = liked ? ICON_HEART_FILLED : ICON_HEART;
+      const count = btn.querySelector<HTMLElement>('[data-like-count]');
+      if (count) {
+        count.textContent = n > 0 ? String(n) : '';
+        count.hidden = n <= 0;
+      }
+      const countPart =
+        n > 0
+          ? `, ${n} ${n === 1 ? t.commentsLikeSingular[locale] : t.commentsLikePlural[locale]}`
+          : '';
+      btn.setAttribute('aria-label', `${t.commentsLikeAria[locale]}${countPart}`);
+    };
+
+    const refreshAllLikeButtons = () => {
+      for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-comment-like]')) {
+        refreshLikeButton(btn);
+      }
+    };
+
+    /** Like button for one comment: heart, label, count (hidden at zero). */
+    const buildLikeButton = (id: string, alignCls: string): HTMLButtonElement => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.commentLike = '';
+      btn.dataset.likeId = id;
+      btn.setAttribute('aria-pressed', 'false');
+      btn.className = `inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-none border-0 bg-transparent px-2 font-ui text-sm font-semibold text-stone hover:text-sindoor aria-pressed:text-sindoor ${alignCls}`;
+      const iconSlot = document.createElement('span');
+      iconSlot.className = 'shrink-0';
+      iconSlot.setAttribute('aria-hidden', 'true');
+      iconSlot.dataset.likeIcon = '';
+      const count = document.createElement('span');
+      count.className = 'tabular-nums';
+      count.dataset.likeCount = '';
+      count.hidden = true;
+      btn.append(iconSlot, ...makeBiSpans(t.commentsLike), count);
+      btn.addEventListener('click', () => toggleLike(id));
+      refreshLikeButton(btn);
+      return btn;
+    };
+
+    /** Optimistic toggle, then the server is the truth; revert on failure. */
+    const toggleLike = (id: string) => {
+      if (liking.has(id)) return;
+      const adding = !likedIds.has(id);
+      // optimistic, then the server is the truth
+      if (adding) likedIds.add(id); else likedIds.delete(id);
+      likes[id] = Math.max(0, (likes[id] ?? 0) + (adding ? 1 : -1));
+      writeLiked(slug, likedIds);
+      refreshAllLikeButtons();
+      liking.add(id);
+      fetch('/api/comment-likes', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ slug, id, delta: adding ? 1 : -1 }),
       })
-      .catch(() => {
-        if (unavailableEl) unavailableEl.hidden = false;
-      });
+        .then(async (res) => {
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !data?.ok) throw new Error('like-failed');
+          likes[id] = Math.max(0, Math.floor(Number(data.likes?.[id]) || 0));
+        })
+        .catch(() => {
+          // revert
+          if (adding) likedIds.delete(id); else likedIds.add(id);
+          likes[id] = Math.max(0, (likes[id] ?? 0) + (adding ? -1 : 1));
+        })
+        .finally(() => {
+          liking.delete(id);
+          writeLiked(slug, likedIds);
+          refreshAllLikeButtons();
+        });
+    };
+
+    refreshIdentity();
+    updateCharCount();
+    autoGrow();
+
+    identityChangeBtn?.addEventListener('click', () => {
+      if (identityEl) identityEl.hidden = true;
+      if (nameFieldEl) nameFieldEl.hidden = false;
+      nameInput.focus();
+      nameInput.select();
+    });
+
+    bodyInput.addEventListener('input', () => {
+      clearFieldError(bodyInput);
+      updateCharCount();
+      autoGrow();
+    });
+    nameInput.addEventListener('input', () => clearFieldError(nameInput));
+
+    // Enter in the name field moves on — a name field never submits the form.
+    nameInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        bodyInput.focus();
+        return;
+      }
+      // Escape closes reply mode — unless an IME composition is consuming it
+      // (Kannada users press Escape to dismiss candidates).
+      if (event.key === 'Escape' && !event.isComposing && replyTarget) cancelReply();
+    });
+    bodyInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !event.isComposing && replyTarget) cancelReply();
+    });
+    // Ctrl/⌘+Enter posts from anywhere in the form — unless an IME
+    // composition is consuming the key (Kannada users confirm candidates
+    // with Enter).
+    form.addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    replyCancelBtn?.addEventListener('click', cancelReply);
+
+    retryBtn?.addEventListener('click', () => {
+      if (unavailableEl) unavailableEl.hidden = true;
+      loadComments();
+    });
+
+    /* Loading appears only if the first GET is slow; a 15 s timeout counts as
+     * a failure and leaves the Try again notice on screen. */
+    let loadingTimer: number | undefined;
+
+    const showLoadingSoon = () => {
+      if (!loadingEl) return;
+      loadingEl.hidden = true;
+      loadingTimer = window.setTimeout(() => {
+        if (loadingEl) loadingEl.hidden = false;
+      }, LOAD_DELAY_MS);
+    };
+
+    const hideLoading = () => {
+      if (loadingTimer !== undefined) {
+        window.clearTimeout(loadingTimer);
+        loadingTimer = undefined;
+      }
+      if (loadingEl) loadingEl.hidden = true;
+    };
+
+    let loadController: AbortController | null = null;
+
+    const loadComments = () => {
+      hideLoading();
+      showLoadingSoon();
+      loadController?.abort();
+      const controller = new AbortController();
+      loadController = controller;
+      const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      fetch(`/api/comments?slug=${encodeURIComponent(slug)}`, { signal: controller.signal })
+        .then(async (res) => {
+          if (loadController !== controller) return; // superseded by a retry
+          if (res.status === 503) {
+            // COMMENTS_KV not configured: stay cleanly hidden.
+            root.hidden = true;
+            return;
+          }
+          if (!res.ok) {
+            if (unavailableEl) unavailableEl.hidden = false;
+            return;
+          }
+          const data = await res.json();
+          if (data?.ok && Array.isArray(data.comments)) {
+            // Like counts are optional: absent (or malformed) means the UI
+            // renders no like buttons at all.
+            likesSupported =
+              !!data.likes && typeof data.likes === 'object' && !Array.isArray(data.likes);
+            likes = {};
+            if (likesSupported) {
+              // Defensive copy: only finite non-negative numbers survive.
+              for (const [id, value] of Object.entries(data.likes as Record<string, unknown>)) {
+                const n = Number(value);
+                if (id && Number.isFinite(n) && n >= 0) likes[id] = Math.max(0, Math.floor(n));
+              }
+            }
+            render(data.comments as CommentItem[]);
+          } else if (unavailableEl) {
+            unavailableEl.hidden = false;
+          }
+        })
+        .catch(() => {
+          if (loadController !== controller) return;
+          // Our own 15 s abort lands here too: a timeout is a failure.
+          if (unavailableEl) unavailableEl.hidden = false;
+        })
+        .finally(() => {
+          window.clearTimeout(timeoutId);
+          if (loadController === controller) hideLoading();
+        });
+    };
+
+    loadComments();
+
+    // Visible text follows the language toggle via the dual spans, but
+    // script-set aria-labels/titles and the script-built list do not — so the
+    // list re-renders (composer parked first, a reply in progress quietly
+    // re-hosted, inputs and status untouched).
+    new MutationObserver(() => {
+      // Only the identity row's aria-label needs refreshing here — the row
+      // itself is left alone so a half-typed name edit survives the toggle
+      // (startup and successful posts still run the full refreshIdentity).
+      identityChangeBtn?.setAttribute('aria-label', t.commentsChangeNameAria[activeLocale()]);
+      if (lastComments) render(lastComments, null, true);
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-lang'] });
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -384,11 +1287,13 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
       const hpCode = hpInput?.value ?? '';
 
       if (name.length < NAME_MIN || name.length > NAME_MAX) {
+        markFieldError(nameInput);
         setStatus(t.commentsErrName, 'error');
         nameInput.focus();
         return;
       }
       if (body.length < BODY_MIN || body.length > BODY_MAX) {
+        markFieldError(bodyInput);
         setStatus(t.commentsErrBody, 'error');
         bodyInput.focus();
         return;
@@ -396,23 +1301,41 @@ const uid = slug.replace(/[^a-z0-9_-]/gi, '-');
 
       setBusy(true);
       try {
+        const payload: {
+          slug: string;
+          name: string;
+          body: string;
+          hp_code: string;
+          replyTo?: string;
+        } = { slug, name, body, hp_code: hpCode };
+        if (replyTarget) payload.replyTo = replyTarget.id;
         const res = await fetch('/api/comments', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ slug, name, body, hp_code: hpCode }),
+          body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => null);
         if (res.ok && data?.ok && Array.isArray(data.comments)) {
+          // Capture before render(): parking the composer clears the target.
+          const wasReply = replyTarget !== null;
+          const postedId =
+            typeof (data.comment as { id?: unknown } | undefined)?.id === 'string'
+              ? (data.comment.id as string)
+              : null;
           writeSavedName(name);
           bodyInput.value = '';
+          autoGrow();
           updateCharCount();
-          render(data.comments as CommentItem[]);
-          setStatus(t.commentsPosted, 'ok');
+          render(data.comments as CommentItem[], postedId);
+          setStatus(wasReply ? t.commentsReplyPosted : t.commentsPosted, 'ok');
+          refreshIdentity();
         } else {
           if (data?.error === 'comments-closed') {
             formWrap.hidden = true;
             if (closedEl) closedEl.hidden = false;
           }
+          // The parent vanished mid-typing: park the composer, keep the text.
+          if (data?.error === 'bad-reply-to') parkComposer();
           setStatus(mapError(data?.error), 'error');
         }
       } catch {

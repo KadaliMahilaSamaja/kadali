@@ -109,7 +109,13 @@ function normalizeComments(raw) {
       typeof item.body === 'string' &&
       typeof item.at === 'string'
     ) {
-      out.push({ id: item.id, name: item.name, body: item.body, at: item.at });
+      const comment = { id: item.id, name: item.name, body: item.body, at: item.at };
+      // A reply names its parent by id; keep it only in the valid shape, so
+      // mangled records degrade to ordinary top-level comments.
+      if (typeof item.replyTo === 'string' && item.replyTo.length <= 100) {
+        comment.replyTo = item.replyTo;
+      }
+      out.push(comment);
     }
   }
   return out;
@@ -148,6 +154,22 @@ function normalizeReactions(raw) {
     counts[kind] = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
   }
   return counts;
+}
+
+/**
+ * Like counts for one article's comments: { [commentId]: n }. Only plain
+ * positive integers survive; mangled data degrades to an empty map.
+ */
+function normalizeCommentLikes(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, value] of Object.entries(raw)) {
+    const n = Number(value);
+    if (id && id.length <= 100 && id !== '__proto__' && Number.isFinite(n) && n > 0) {
+      out[id] = Math.floor(n);
+    }
+  }
+  return out;
 }
 
 function json(data, status = 200) {
@@ -510,8 +532,23 @@ export default {
         const slug = normalizeCommentSlug(url.searchParams.get('slug'));
         if (!slug) return json({ ok: false, error: 'bad-slug' }, 400);
         try {
-          const stored = await env.COMMENTS_KV.get(`article:${slug}`, 'json');
-          return json({ ok: true, comments: normalizeComments(stored) });
+          const comments = normalizeComments(await env.COMMENTS_KV.get(`article:${slug}`, 'json'));
+          // Like counts live in REACTIONS_KV under their own key, so a like can never
+          // overwrite a comment. Only ids still in the list are returned; when the
+          // namespace is not bound the field is absent and the UI shows no buttons.
+          let likes;
+          if (env.REACTIONS_KV) {
+            try {
+              const all = normalizeCommentLikes(await env.REACTIONS_KV.get(`comments:${slug}`, 'json'));
+              likes = {};
+              for (const c of comments) {
+                if (all[c.id] !== undefined) likes[c.id] = all[c.id];
+              }
+            } catch {
+              /* likes are optional — the comments still load */
+            }
+          }
+          return json(likes ? { ok: true, comments, likes } : { ok: true, comments });
         } catch {
           return json({ ok: false, error: 'kv-read-failed' }, 503);
         }
@@ -547,6 +584,11 @@ export default {
             body: text,
             at: new Date().toISOString(),
           };
+          // The fake carries replyTo too, so a bot filling the honeypot cannot
+          // tell this silent branch from a real accepted comment.
+          if (typeof body.replyTo === 'string' && body.replyTo !== '') {
+            fake.replyTo = body.replyTo;
+          }
           return json({ ok: true, comment: fake, comments: [...existing, fake] }, 200);
         }
 
@@ -579,8 +621,26 @@ export default {
           return json({ ok: false, error: 'comments-closed' }, 400);
         }
 
+        // A reply names its parent by id; the parent must sit in the stored
+        // list right now. Empty string counts as absent (top-level comment).
+        let replyTo = null;
+        if (body.replyTo !== undefined && body.replyTo !== '') {
+          if (
+            typeof body.replyTo !== 'string' ||
+            body.replyTo.length > 100 ||
+            !current.some((c) => c.id === body.replyTo)
+          ) {
+            return json({ ok: false, error: 'bad-reply-to' }, 400);
+          }
+          replyTo = body.replyTo;
+        }
+
         const recent = current.slice(-25);
-        if (recent.some((c) => c.name === name && c.body === text)) {
+        if (
+          recent.some(
+            (c) => c.name === name && c.body === text && (c.replyTo ?? '') === (replyTo ?? ''),
+          )
+        ) {
           return json({ ok: false, error: 'duplicate-comment' }, 409);
         }
 
@@ -590,6 +650,7 @@ export default {
           body: text,
           at: new Date().toISOString(),
         };
+        if (replyTo !== null) comment.replyTo = replyTo;
         const next = [...current, comment];
         try {
           await env.COMMENTS_KV.put(key, JSON.stringify(next));
@@ -629,6 +690,44 @@ export default {
       }
 
       return methodNotAllowed('GET, POST, DELETE');
+    }
+
+    /* ——— comment likes: one anonymous total per comment, in REACTIONS_KV under
+       comments:<slug> (separate from the comments, so a like can never overwrite
+       a comment). Inert (503) when either namespace is not bound. ——— */
+    if (path === '/api/comment-likes') {
+      if (request.method !== 'POST') return methodNotAllowed('POST');
+      if (!env.REACTIONS_KV || !env.COMMENTS_KV) {
+        return json({ ok: false, error: 'not-configured' }, 503);
+      }
+      const origin = request.headers.get('origin');
+      if (!origin || origin !== url.origin) {
+        return json({ ok: false, error: 'bad-origin' }, 403);
+      }
+      const body = await readJson(request, 500);
+      const slug = normalizeCommentSlug(body?.slug);
+      if (!slug) return json({ ok: false, error: 'bad-slug' }, 400);
+      const id = typeof body?.id === 'string' ? body.id : '';
+      const delta = body?.delta === 1 ? 1 : body?.delta === -1 ? -1 : 0;
+      if (!id || id.length > 100 || delta === 0) {
+        return json({ ok: false, error: 'bad-request' }, 400);
+      }
+      try {
+        const comments = normalizeComments(await env.COMMENTS_KV.get(`article:${slug}`, 'json'));
+        // Only a comment that exists right now can be liked.
+        if (!comments.some((c) => c.id === id)) {
+          return json({ ok: false, error: 'bad-comment' }, 400);
+        }
+        const key = `comments:${slug}`;
+        const likes = normalizeCommentLikes(await env.REACTIONS_KV.get(key, 'json'));
+        const next = Math.max(0, (likes[id] ?? 0) + delta);
+        if (next === 0) delete likes[id];
+        else likes[id] = next;
+        await env.REACTIONS_KV.put(key, JSON.stringify(likes));
+        return json({ ok: true, likes });
+      } catch {
+        return json({ ok: false, error: 'kv-write-failed' }, 503);
+      }
     }
 
     if (path.startsWith('/api/')) return new Response(null, { status: 404 });
