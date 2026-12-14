@@ -20,7 +20,13 @@ const {
 const canonical = Astro.site
   ? new URL(Astro.url.pathname, Astro.site).href
   : Astro.url.pathname;
-const ogImage = new URL(image, Astro.site ?? 'https://kadali.org').href;
+// WhatsApp and other link crawlers are unreliable with WebP thumbnails and
+// ignore SVG, while the CMS stores photos as WebP and posters may be SVG.
+// og:image points at a crawler-safe sibling (.jpg / .png) that the build
+// step (scripts/og-images.mjs) writes next to the source. The on-page
+// image prop stays untouched — only the share tags swap.
+const ogImagePath = image.replace(/\.webp$/i, '.jpg').replace(/\.svg$/i, '.png');
+const ogImage = new URL(ogImagePath, Astro.site ?? 'https://kadali.org').href;
 ---
 
 <meta charset="utf-8" />
